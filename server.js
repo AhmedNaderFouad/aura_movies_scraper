@@ -138,15 +138,20 @@ app.get('/api/proxy-stream', async (req, res) => {
 // Provider Metadata Registry
 // =============================================
 const PROVIDER_META = {
-    'allwish': { name: 'AllWish', type: 'direct', priority: 1 },
-    'vixsrc': { name: 'VixSrc', type: 'direct', priority: 1 },
-    'showbox': { name: 'Showbox', type: 'direct', priority: 2 },
-    'vaplayer': { name: 'VaPlayer', type: 'direct', priority: 2 },
+    'cinejoy':  { name: 'Cinejoy', type: 'direct', priority: 1 },
+    'oneshows': { name: '1Shows',  type: 'direct', priority: 2 },
+    'lamovie':  { name: 'LaMovie', type: 'direct', priority: 2 },
+    '67movies': { name: '67Movies', type: 'direct', priority: 2 },
     'onetouchtv': { name: 'OneTouchTV', type: 'direct', priority: 2 },
     'netmirror': { name: 'netmirror', type: 'direct', priority: 2 },
-    'vidlink': { name: 'VidLink', type: 'direct', priority: 2 },
-    'rezka': { name: 'HDRezka', type: 'direct', priority: 1 },
-    'streamflix': { name: 'StreamFlix', type: 'direct', priority: 2 },
+    //========Needs Fixing========//
+    // 'allwish': { name: 'AllWish', type: 'direct', priority: 1 },
+    // 'vixsrc': { name: 'VixSrc', type: 'direct', priority: 1 },
+    // 'showbox': { name: 'Showbox', type: 'direct', priority: 2 },
+    // 'vaplayer': { name: 'VaPlayer', type: 'direct', priority: 2 },
+    // 'vidlink': { name: 'VidLink', type: 'direct', priority: 2 },
+    // 'rezka': { name: 'HDRezka', type: 'direct', priority: 1 },
+    // 'streamflix': { name: 'StreamFlix', type: 'direct', priority: 2 },
     //'zxcstreams': { name: 'ZXCStreams', type: 'direct', priority: 2 },
     //'icefy': { name: 'Icefy', type: 'direct', priority: 1 },
     //'dahmermovies': { name: 'DahmerMovies', type: 'direct', priority: 2 },
@@ -157,23 +162,26 @@ const PROVIDER_META = {
 };
 
 const PROVIDER_PRIORITY = [
-    'vixsrc',
-    'vaplayer',
-    'allwish',
-    'onetouchtv',
+    'cinejoy',
+    'oneshows',
+    'lamovie',
+    '67movies',
     'netmirror',
-    'showbox',
-    'vidlink',
-    'rezka',
-    'streamflix',
+    'onetouchtv',
+    //========Needs Fixing========//
+    // 'vixsrc',
+    // 'vaplayer',
+    // 'allwish',
+    // 'showbox',
+    // 'vidlink',
+    // 'rezka',
+    // 'streamflix',
     //'zxcstreams',
     //'castletv',
     //'hdghartv',
     //'dahmermovies',
     //'icefy',
     //'fourkHDhub',
-
-
 ];
 
 // =============================================
