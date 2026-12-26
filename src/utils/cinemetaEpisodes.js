@@ -1,4 +1,8 @@
-// src/utils/cinemetaEpisodes.js
+/**
+ * Fetch episode counts per season for a series from Cinemeta.
+ * @param {string} imdbId - IMDb series identifier (e.g., "tt0944947").
+ * @returns {Promise<number[]>} Array of episode counts ordered by season number.
+ */
 async function getEpisodesPerSeason(imdbId) {
     try {
         const url = `https://v3-cinemeta.strem.io/catalog/series/top/${imdbId}/1.json`;
