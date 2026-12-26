@@ -1,15 +1,15 @@
-// src/providers/vidlink.js
-// VidLink Provider - Multiple fallback strategies for VidLink streams
-// Part of AuraMovies local scrapers collection
+/**
+ * @file VidLink provider module (multi-strategy stream resolver).
+ * @module providers/vidlink
+ * Exports: { getStreams, scrape, extractQualitiesFromM3u8, analyzeMediaQuality }
+ */
 
 const axios = require('axios');
 const cheerio = require('cheerio');
 
-// -----------------------------------------------------------------
+// ============================================
 // Configuration
-// -----------------------------------------------------------------
-
-const TMDB_API_KEY = process.env.TMDB_API_KEY || '2194dd3db7b2fbdc87cfc20cbda3b0d2';
+// ============================================
 
 const VIDLINK_HEADERS = {
     'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/123.0.0.0 Safari/537.36',
@@ -44,9 +44,9 @@ const ENCRYPTION_METHODS = [
     'encrypt-vidlink'
 ];
 
-// -----------------------------------------------------------------
+// ============================================
 // Utility Functions
-// -----------------------------------------------------------------
+// ============================================
 
 function deepBase64Decode(str, maxDepth = 5) {
     let decoded = str;
@@ -98,9 +98,9 @@ function unpackPackedScript(script) {
     } catch (e) { return script; }
 }
 
-// -----------------------------------------------------------------
+// ============================================
 // MP4 Quality Detection
-// -----------------------------------------------------------------
+// ============================================
 
 // Parse the tkhd (track header) box from an MP4 buffer to extract the
 // video width and height. Returns { width, height } or null.
@@ -295,9 +295,9 @@ async function extractQualitiesFromM3u8(streamUrl) {
     }
 }
 
-// -----------------------------------------------------------------
+// ============================================
 // VidLink API Response Parsing
-// -----------------------------------------------------------------
+// ============================================
 
 // Scan the VidLink API response for every URL we can extract, no matter
 // which field it lives in.
@@ -349,9 +349,9 @@ function extractAllSourcesFromApiResponse(apiData) {
     return sources;
 }
 
-// -----------------------------------------------------------------
+// ============================================
 // VidLink Extraction Methods
-// -----------------------------------------------------------------
+// ============================================
 
 async function tryMultipleEncryption(tmdbId, mediaType, seasonNum, episodeNum, domain, method) {
     try {
@@ -440,9 +440,9 @@ async function tryScraperMethod(tmdbId, mediaType, seasonNum, episodeNum) {
     } catch (e) { return null; }
 }
 
-// -----------------------------------------------------------------
+// ============================================
 // Proxy URL Helper
-// -----------------------------------------------------------------
+// ============================================
 
 function maybeProxyUrl(url) {
     if (!PROXY_BASE) return url;
@@ -450,9 +450,9 @@ function maybeProxyUrl(url) {
     return `${base}/stream-proxy?url=${encodeURIComponent(url)}&referer=${encodeURIComponent('https://vidlink.pro')}`;
 }
 
-// -----------------------------------------------------------------
+// ============================================
 // Stream Object Builder
-// -----------------------------------------------------------------
+// ============================================
 
 // Given a set of sources, build a unified stream object with a full
 // qualities array. Each entry in the array carries its own real label.
@@ -543,10 +543,18 @@ async function buildStreamObject(result) {
     };
 }
 
-// -----------------------------------------------------------------
+// ============================================
 // Main Export Function
-// -----------------------------------------------------------------
+// ============================================
 
+/**
+ * Fetch streams from VidLink for the given TMDB entry using fallback strategies.
+ * @param {string|number} tmdbId - TMDB identifier.
+ * @param {string} [mediaType='movie'] - Media type ('movie' or 'tv').
+ * @param {number} [seasonNum=1] - Season number for TV series.
+ * @param {number} [episodeNum=1] - Episode number for TV series.
+ * @returns {Promise<Array<Object>>} Array of stream objects.
+ */
 async function getStreams(tmdbId, mediaType = 'movie', seasonNum = 1, episodeNum = 1) {
     console.log(`[Vidlink] Fetching streams for TMDB ID: ${tmdbId}, Type: ${mediaType}`);
 
