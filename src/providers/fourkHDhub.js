@@ -1,4 +1,9 @@
-// fourkHDhub.js - Enhanced Direct Video Stream Extractor (Multiple Qualities)
+/**
+ * @file 4KHDHub provider module (multi-quality stream extractor).
+ * @module providers/fourkHDhub
+ * Exports: { getStreams, scrape }
+ */
+
 const cheerio = require('cheerio');
 const { getTmdbApiKey } = require('../utils/tmdbKey');
 
@@ -11,9 +16,9 @@ const HEADERS = {
     'Accept-Language': 'en-US,en;q=0.9',
 };
 
-// -----------------------------------------------------------------------------
+// ============================================
 // Utility Functions
-// -----------------------------------------------------------------------------
+// ============================================
 
 /**
  * Checks if a URL points directly to a video file or a CDN source.
@@ -48,9 +53,9 @@ function extractQuality(str) {
     return 'Unknown';
 }
 
-// -----------------------------------------------------------------------------
+// ============================================
 // Resolver Functions (HubCloud, HubDrive, Generic)
-// -----------------------------------------------------------------------------
+// ============================================
 
 /**
  * Extracts video links from a HubCloud page.
@@ -326,13 +331,17 @@ async function resolveVideoUrl(rawUrl) {
     }
 }
 
-// -----------------------------------------------------------------------------
+// ============================================
 // Main Search and Extraction Function
-// -----------------------------------------------------------------------------
+// ============================================
 
 /**
- * Searches for the given TMDB ID (movie or TV) on 4kHDHub and extracts streams.
- * Returns an array of stream objects sorted by quality (highest first).
+ * Search for the given TMDB ID (movie or TV) on 4KHDHub and return sorted streams.
+ * @param {string|number} tmdbId - TMDB identifier.
+ * @param {string} [mediaType='movie'] - Media type ('movie' or 'tv').
+ * @param {number} [season=1] - Season number for TV series.
+ * @param {number} [episode=1] - Episode number for TV series.
+ * @returns {Promise<Array<Object>>} Array of stream objects sorted by quality (highest first).
  */
 async function searchAndGetStreams(tmdbId, mediaType = 'movie', season = 1, episode = 1) {
     try {
@@ -533,9 +542,9 @@ async function searchAndGetStreams(tmdbId, mediaType = 'movie', season = 1, epis
     }
 }
 
-// -----------------------------------------------------------------------------
+// ============================================
 // Exports
-// -----------------------------------------------------------------------------
+// ============================================
 
 module.exports = {
     getStreams: searchAndGetStreams,
