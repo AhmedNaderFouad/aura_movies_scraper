@@ -106,6 +106,3 @@ castle_cli-2.py
 
 # Package lock files (keep one)
 package-lock.json
-
-# README (keep only main README)
-README.md
