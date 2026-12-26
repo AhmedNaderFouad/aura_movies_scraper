@@ -1,3 +1,13 @@
+/**
+ * @file 67Movies provider module.
+ * @module providers/67movies
+ * Exports: { getStreams }
+ */
+
+// ============================================
+// Constants & Configuration
+// ============================================
+
 var cloudscraper = require("cloudscraper");
 
 var API_BASE = "https://q.vidgold.vip";
@@ -244,6 +254,18 @@ function makeRow(label, quality, codec, type, url, subtitles) {
   return row;
 }
 
+// ============================================
+// Main Export Function
+// ============================================
+
+/**
+ * Fetch streams from 67Movies for the given TMDB entry.
+ * @param {string|number} tmdbId - TMDB identifier.
+ * @param {string} mediaType - Media type ('movie' or 'tv').
+ * @param {number} [season] - Season number for TV series.
+ * @param {number} [episode] - Episode number for TV series.
+ * @returns {Promise<Array<Object>>} Array of stream objects.
+ */
 function getStreams(tmdbId, mediaType, season, episode) {
   if (!enabled()) return Promise.resolve([]);
   var id = String(tmdbId || "").trim();
@@ -407,19 +429,8 @@ module.exports = { getStreams: getStreams };
         return out;
     }
 
-    var NUVIO_FLAGS = {
-        English: '🇬🇧', Hindi: '🇮🇳', Korean: '🇰🇷', Japanese: '🇯🇵', Chinese: '🇨🇳',
-        Spanish: '🇪🇸', French: '🇫🇷', German: '🇩🇪', Italian: '🇮🇹', Portuguese: '🇵🇹',
-        Russian: '🇷🇺', Arabic: '🇸🇦', Turkish: '🇹🇷', Thai: '🇹🇭', Tamil: '🇮🇳',
-        Telugu: '🇮🇳', Malayalam: '🇮🇳', Kannada: '🇮🇳', Bengali: '🇧🇩', Punjabi: '🇮🇳',
-        Vietnamese: '🇻🇳', Indonesian: '🇮🇩', Filipino: '🇵🇭', Dutch: '🇳🇱', Polish: '🇵🇱',
-        Swedish: '🇸🇪', Norwegian: '🇳🇴', Danish: '🇩🇰', Finnish: '🇫🇮', Greek: '🇬🇷',
-        Hebrew: '🇮🇱', Ukrainian: '🇺🇦', Czech: '🇨🇿', Hungarian: '🇭🇺', Romanian: '🇷🇴',
-        Malay: '🇲🇾', Persian: '🇮🇷'
-    };
-
     function nuvioFlag(name) {
-        return NUVIO_FLAGS[name] || '';
+        return '';
     }
 
     function nuvioLanguageFromCode(code) {
@@ -562,18 +573,18 @@ module.exports = { getStreams: getStreams };
 
     function nuvioDetails(info, size) {
         var line1 = [];
-        if (info.source) line1.push('🎥 ' + info.source);
-        if (info.codec) line1.push('🎞️ ' + info.codec);
-        if (info.bitDepth) line1.push('📺 ' + info.bitDepth);
-        if (info.hdr) line1.push('🌈 ' + info.hdr);
-        if (info.subs) line1.push('💬 ' + info.subs);
+        if (info.source) line1.push('Source: ' + info.source);
+        if (info.codec) line1.push('Codec: ' + info.codec);
+        if (info.bitDepth) line1.push('Depth: ' + info.bitDepth);
+        if (info.hdr) line1.push('HDR: ' + info.hdr);
+        if (info.subs) line1.push('Subs: ' + info.subs);
         var line2 = [];
-        if (info.audio) line2.push('🔊 ' + info.audio);
-        if (size) line2.push('📦 ' + size);
-        if (info.container) line2.push('💻 ' + info.container);
+        if (info.audio) line2.push('Audio: ' + info.audio);
+        if (size) line2.push('Size: ' + size);
+        if (info.container) line2.push('Container: ' + info.container);
         var line3 = [];
-        if (info.languages && info.languages.length) line3.push('🗣️ ' + info.language);
-        return [line1.join(' • '), line2.join(' • '), line3.join(' • ')].filter(Boolean).join('\n');
+        if (info.languages && info.languages.length) line3.push('Language: ' + info.language);
+        return [line1.join(' | '), line2.join(' | '), line3.join(' | ')].filter(Boolean).join('\n');
     }
 
     function nuvioEnrich(stream, provider) {
@@ -586,7 +597,7 @@ module.exports = { getStreams: getStreams };
         var language = info.language || (typeof stream.language === 'string' ? stream.language.trim() : '');
         var name = nuvioName(stream, provider, quality, size);
         var rich = String(stream.description || stream.title || '').trim();
-        var richLike = rich.indexOf('\n') !== -1 && rich.indexOf('🎥') !== -1 && rich.indexOf('🎞️') !== -1 && (rich.indexOf('📦') !== -1 || rich.indexOf('🔊') !== -1);
+        var richLike = rich.indexOf('\n') !== -1 && rich.indexOf('Source:') !== -1 && rich.indexOf('Codec:') !== -1 && (rich.indexOf('Size:') !== -1 || rich.indexOf('Audio:') !== -1);
         var details = richLike ? rich : nuvioDetails(info, size);
         if (!details && !richLike) {
             var fallback = [];
@@ -596,12 +607,11 @@ module.exports = { getStreams: getStreams };
                 if (/hls|m3u8/i.test(typeText)) container = 'HLS';
                 else if (/dash|mpd/i.test(typeText)) container = 'DASH';
             }
-            if (container) fallback.push('💻 ' + container);
+            if (container) fallback.push('Container: ' + container);
             var streamLang = typeof stream.language === 'string' ? stream.language.trim() : '';
             var langLabel = info.language || nuvioLanguageFromCode(streamLang) || streamLang;
             if (langLabel && !(info.languages && info.languages.length)) {
-                var flag = nuvioFlag(langLabel);
-                fallback.push('🗣️ ' + (flag ? flag + ' ' : '') + langLabel);
+                fallback.push('Language: ' + langLabel);
             }
             details = fallback.join('\n');
         }
@@ -619,7 +629,7 @@ module.exports = { getStreams: getStreams };
         }
         if (details) copy.size = details;
         else if (size) copy.size = size;
-        var hasLangLine = details && details.indexOf('🗣️') !== -1;
+        var hasLangLine = details && details.indexOf('Language:') !== -1;
         if (richLike || hasLangLine) {
             copy.language = '';
         } else if (language) {
@@ -704,9 +714,12 @@ module.exports = { getStreams: getStreams };
     try { if (typeof TMDB_API_KEY !== "undefined" && TMDB_API_KEY) keys.push(TMDB_API_KEY); } catch (e) {}
     try { if (typeof TMDB_KEY !== "undefined" && TMDB_KEY) keys.push(TMDB_KEY); } catch (e) {}
     try { if (typeof tmdbApiKey !== "undefined" && tmdbApiKey) keys.push(tmdbApiKey); } catch (e) {}
-    ["1865f43a0549ca50d341dd9ab8b29f49", "439c478a771f35c05022f9feabcca01c", "6dc830f9624b43261325bed3bf7d0dfa", "5f39fd16e987a9e3fce30d55cf09b438"].forEach(function (key) {
-        if (keys.indexOf(key) === -1) keys.push(key);
-    });
+    try {
+        if (typeof require === "function") {
+            var envTmdbKey = require("../utils/tmdbKey").getTmdbApiKey();
+            if (envTmdbKey && keys.indexOf(envTmdbKey) === -1) keys.push(envTmdbKey);
+        }
+    } catch (e) {}
 
     function tmdbJson(url) {
         return fetch(url).then(function (res) {
