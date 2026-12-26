@@ -1,6 +1,9 @@
-// src/utils/tmdbKey.js
+/**
+ * Return the TMDB API key configured via environment variables.
+ * @returns {string} The TMDB API key, or an empty string if unset.
+ */
 function getTmdbApiKey() {
-    return process.env.TMDB_API_KEY || '2194dd3db7b2fbdc87cfc20cbda3b0d2';
+    return process.env.TMDB_API_KEY || '';
 }
 
 module.exports = { getTmdbApiKey };
