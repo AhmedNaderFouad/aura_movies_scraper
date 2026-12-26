@@ -1,6 +1,15 @@
-// src/providers/hdghartv.js
+/**
+ * @file HDGharTV provider module.
+ * @module providers/hdghartv
+ * Exports: { getStreams }
+ */
+
 const { getDetails, resolveImdbId, tmdbTitleToImdbId } = require('../utils/tmdb');
 const { findBestMatchWithRetry } = require('../utils/titleMatch');
+
+// ============================================
+// Constants & Configuration
+// ============================================
 
 const HDGHARTV_API = 'https://hdghartv.cc/api';
 
@@ -93,6 +102,18 @@ function linksToStreams(links, labelSuffix = '') {
     });
 }
 
+// ============================================
+// Main Export Function
+// ============================================
+
+/**
+ * Fetch streams from HDGharTV for the given TMDB entry.
+ * @param {string|number} tmdbId - TMDB identifier.
+ * @param {string} [mediaType='movie'] - Media type ('movie' or 'tv').
+ * @param {number|null} [seasonNum=null] - Season number for TV series.
+ * @param {number|null} [episodeNum=null] - Episode number for TV series.
+ * @returns {Promise<Array<Object>>} Array of stream objects.
+ */
 async function getHdghartvStreams(tmdbId, mediaType = 'movie', seasonNum = null, episodeNum = null) {
     console.log(`[HDGharTV] Fetching streams for TMDB ID: ${tmdbId}, Type: ${mediaType}`);
 
