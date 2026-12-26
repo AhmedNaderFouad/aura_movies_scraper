@@ -1,3 +1,5 @@
+var cloudscraper = require("cloudscraper");
+
 var API_BASE = "https://q.vidgold.vip";
 var PLAYER_BASE = "https://vidqueen.st";
 var UA = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/116.0.0.0 Safari/537.36";
@@ -73,32 +75,25 @@ function enabled() {
 }
 
 function fetchJson(url, timeoutMs) {
-  var headers = { headers: API_HEADERS };
-  var controller = null;
-  if (typeof AbortController !== "undefined") {
-    controller = new AbortController();
-    headers.signal = controller.signal;
-  }
-  var request = fetch(url, headers).then(function (res) {
-    if (!res.ok) throw new Error("HTTP " + res.status);
-    return res.json();
-  });
-  if (typeof setTimeout !== "function") return request;
-  var timer = null;
-  var timeout = new Promise(function (_, reject) {
-    timer = setTimeout(function () {
-      if (controller) {
-        try { controller.abort(); } catch (e) {}
+  return cloudscraper({
+    uri: url,
+    method: "GET",
+    headers: API_HEADERS,
+    timeout: timeoutMs || 12000,
+    cloudflareTimeout: 5000,
+    cloudflareMaxTimeout: 30000,
+    json: true
+  }).then(function (body) {
+    if (typeof body === "string") {
+      try {
+        return JSON.parse(body);
+      } catch (e) {
+        throw new Error("Invalid JSON response");
       }
-      reject(new Error("timeout " + url));
-    }, timeoutMs || 12000);
-  });
-  return Promise.race([request, timeout]).then(function (value) {
-    if (timer) clearTimeout(timer);
-    return value;
-  }, function (error) {
-    if (timer) clearTimeout(timer);
-    throw error;
+    }
+    return body;
+  }).catch(function (err) {
+    throw new Error("cloudscraper error: " + (err && err.message ? err.message : err));
   });
 }
 
@@ -904,10 +899,16 @@ module.exports = { getStreams: getStreams };
             var self = this;
             var args = arguments;
             var result;
-            try { result = fn.apply(self, args); } catch (e) { return Promise.resolve([]); }
+            try {
+                result = fn.apply(self, args);
+            } catch (e) {
+                return Promise.resolve([]);
+            }
             return Promise.resolve(result).then(function (rows) {
                 return filterRows(rows);
-            }, function () { return []; });
+            }, function () {
+                return [];
+            });
         }
         wrapped.__nuvioLivenessWrapped = true;
         return wrapped;
