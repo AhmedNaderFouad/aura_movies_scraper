@@ -1,8 +1,17 @@
-// src/providers/onetouchtv.js
+/**
+ * @file OneTouchTV provider module.
+ * @module providers/onetouchtv
+ * Exports: { getStreams }
+ */
+
 const { createDecipheriv } = require('crypto');
 const { getDetails, resolveImdbId, tmdbTitleToImdbId } = require('../utils/tmdb');
 const { getEpisodesPerSeason } = require('../utils/cinemetaEpisodes');
 const { findBestMatch } = require('../utils/titleMatch');
+
+// ============================================
+// Constants & Configuration
+// ============================================
 
 const MAIN_URL = 'https://api3.devcorp.me';
 const AES_KEY = Buffer.from('im72charPasswordofdInitVectorStm', 'utf8');
@@ -181,6 +190,18 @@ async function resolveAbsoluteEpisode(imdbId, season, episode) {
     return offset + episode;
 }
 
+// ============================================
+// Main Export Function
+// ============================================
+
+/**
+ * Fetch streams from OneTouchTV for the given TMDB entry.
+ * @param {string|number} tmdbId - TMDB identifier.
+ * @param {string} [mediaType='movie'] - Media type ('movie' or 'tv').
+ * @param {number|null} [seasonNum=null] - Season number for TV series.
+ * @param {number|null} [episodeNum=null] - Episode number for TV series.
+ * @returns {Promise<Array<Object>>} Array of stream objects.
+ */
 async function getOnetouchtvStreams(tmdbId, mediaType = 'movie', seasonNum = null, episodeNum = null) {
     console.log(`[OneTouchTV] Fetching streams for TMDB ID: ${tmdbId}, Type: ${mediaType}`);
 
