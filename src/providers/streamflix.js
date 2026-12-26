@@ -1,5 +1,7 @@
-/*
- * Streamflix — vixsrc HLS provider for Nuvio (on-device plugin) — Enhanced
+/**
+ * @file Streamflix provider module (vixsrc HLS provider).
+ * @module providers/streamflix
+ * Exports: { getStreams, parseEmbed, parseMaster }
  *
  * Flow:
  *   /api/{movie/<tmdb> | tv/<tmdb>/<season>/<episode>}  -> embed path + token
@@ -27,8 +29,7 @@ var UA =
   "(KHTML, like Gecko) Chrome/125.0.0.0 Safari/537.36";
 
 var TMDB_API_KEY =
-  (typeof process !== "undefined" && process.env && process.env.TMDB_API_KEY) ||
-  "2194dd3db7b2fbdc87cfc20cbda3b0d2";
+  (typeof require === "function" ? require("../utils/tmdbKey").getTmdbApiKey() : "");
 
 var tmdbLangCache = {};
 
@@ -384,6 +385,18 @@ function buildFallbackStream(playlistUrl, embedUrl, quality, available, langCode
   };
 }
 
+// ============================================
+// Main Export Function
+// ============================================
+
+/**
+ * Fetch HLS streams from Streamflix for the given TMDB entry.
+ * @param {string|number} tmdbId - TMDB identifier.
+ * @param {string} mediaType - Media type ('movie' or 'tv').
+ * @param {number} [season] - Season number for TV series.
+ * @param {number} [episode] - Episode number for TV series.
+ * @returns {Promise<Array<Object>>} Array of stream objects.
+ */
 function getStreams(tmdbId, mediaType, season, episode) {
   var apiUrl = BASE + apiPath(tmdbId, mediaType, season, episode) + "?lang=" + LANG;
   var embedUrl = "";
