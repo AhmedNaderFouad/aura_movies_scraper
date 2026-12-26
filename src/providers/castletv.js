@@ -1,6 +1,16 @@
+/**
+ * @file CastleTV provider module.
+ * @module providers/castletv
+ * Exports: { getStreams }
+ */
+
 const { createDecipheriv } = require('crypto');
 const { getDetails } = require('../utils/tmdb');
 const axios = require('axios');
+
+// ============================================
+// Constants & Configuration
+// ============================================
 
 const CASTLE_BASE = 'https://api.hlowb.com';
 const PKG = 'com.external.castle';
@@ -29,7 +39,7 @@ const PLAYBACK_HEADERS = {
 };
 
 // ============================================
-// دوال التشفير الأساسية (نفسها)
+// Core Encryption Helpers
 // ============================================
 
 function castleSafeParse(text) {
@@ -196,12 +206,14 @@ function formatSize(bytes) {
 }
 
 // ============================================
-// ✅ دالة استخراج audio tracks من M3U8 (بمنطق VixSrc)
+// M3U8 Audio Track Helpers
 // ============================================
 
 /**
- * استخراج جميع مسارات الصوت من ملف M3U8 (master أو index)
- * تعيد مصفوفة من الكائنات مع language, label, uri, isDefault, isForced
+ * Extract all audio tracks from an M3U8 playlist (master or index).
+ * @param {string} content - Raw M3U8 playlist content.
+ * @param {string} baseUrl - Base URL used to resolve relative track URIs.
+ * @returns {Array<Object>} Array of audio track metadata objects.
  */
 function extractAudioTracksFromM3U8Content(content, baseUrl) {
     if (!content) return [];
@@ -217,12 +229,12 @@ function extractAudioTracksFromM3U8Content(content, baseUrl) {
         const isForced = line.includes('FORCED=YES') || line.includes('FORCED=1');
 
         if (uri) {
-            // جعل الرابط مطلقاً
+            // Convert relative URI to absolute URL
             if (!uri.startsWith('http')) {
                 const base = baseUrl.endsWith('/') ? baseUrl : baseUrl.substring(0, baseUrl.lastIndexOf('/') + 1);
                 uri = base + uri;
             }
-            // إزالة التكرارات (نفس اللغة)
+            // Deduplicate entries by language code
             if (!audioTracks.find(t => t.language === language)) {
                 audioTracks.push({
                     language: language,
@@ -238,7 +250,7 @@ function extractAudioTracksFromM3U8Content(content, baseUrl) {
         }
     }
 
-    // ترتيب: الإنجليزية أولاً
+    // Sort with English tracks first, followed by default tracks
     audioTracks.sort((a, b) => {
         if (a.language === 'en' || a.language === 'eng') return -1;
         if (b.language === 'en' || b.language === 'eng') return 1;
@@ -251,7 +263,9 @@ function extractAudioTracksFromM3U8Content(content, baseUrl) {
 }
 
 /**
- * تحميل ملف M3U8 من رابط (يحاول master أولاً، ثم index)
+ * Fetch raw M3U8 playlist text from a URL.
+ * @param {string} url - Playlist URL.
+ * @returns {Promise<string|null>} Playlist content or null on failure.
  */
 async function fetchPlaylistContent(url) {
     try {
@@ -267,9 +281,17 @@ async function fetchPlaylistContent(url) {
 }
 
 // ============================================
-// ✅ الدالة الرئيسية المعدلة
+// Main Export Function
 // ============================================
 
+/**
+ * Fetch streams from CastleTV for the given TMDB entry.
+ * @param {string|number} tmdbId - TMDB identifier.
+ * @param {string} [mediaType='movie'] - Media type ('movie' or 'tv').
+ * @param {number|null} [seasonNum=null] - Season number for TV series.
+ * @param {number|null} [episodeNum=null] - Episode number for TV series.
+ * @returns {Promise<Array<Object>>} Array of stream objects sorted by quality.
+ */
 async function getCastletvStreams(tmdbId, mediaType = 'movie', seasonNum = null, episodeNum = null) {
     console.log(`[CastleTV] Fetching streams for TMDB ID: ${tmdbId}, Type: ${mediaType}`);
 
@@ -333,7 +355,7 @@ async function getCastletvStreams(tmdbId, mediaType = 'movie', seasonNum = null,
         const epEntry = episodes.find((e) => e.id && e.id.toString() === episodeId);
         const allTracks = (epEntry && epEntry.tracks) || [];
 
-        // اختيار المسار المطابق للغة الأصلية، وإلا أول مسار
+        // Select track matching the original language, falling back to the first available track
         let preferredTrack = null;
         if (originalLanguage) {
             preferredTrack = allTracks.find((t) => {
@@ -354,7 +376,7 @@ async function getCastletvStreams(tmdbId, mediaType = 'movie', seasonNum = null,
         const qualityStreamsMap = new Map();
         let globalAudioTracks = [];
 
-        // جلب الفيديو للمسار المفضل
+        // Fetch video sources for the preferred track
         const resResults = await Promise.allSettled(
             [3, 2, 1].map((resolution) =>
                 getVideoByLanguage(secKey, activeId, episodeId, String(preferredTrack.languageId), resolution)
@@ -368,7 +390,7 @@ async function getCastletvStreams(tmdbId, mediaType = 'movie', seasonNum = null,
             const data = unwrap(raw);
             const defaultQual = resolutionLabel(resolution);
 
-            // استخراج الترجمات
+            // Extract subtitles
             if (data.subtitles && Array.isArray(data.subtitles)) {
                 for (const s of data.subtitles) {
                     if (s.url && typeof s.url === 'string') {
@@ -385,7 +407,7 @@ async function getCastletvStreams(tmdbId, mediaType = 'movie', seasonNum = null,
                 }
             }
 
-            // استخراج روابط الفيديو حسب الجودة
+            // Extract video links grouped by quality
             const videos = data.videos && data.videos.length > 0 ? data.videos : (data.videoUrl ? [{ url: data.videoUrl, size: data.size }] : []);
             for (const v of videos) {
                 const videoUrl = v.url || data.videoUrl;
@@ -402,27 +424,26 @@ async function getCastletvStreams(tmdbId, mediaType = 'movie', seasonNum = null,
         }
 
         // ============================================
-        // ✅ استخراج audioTracks من M3U8 (بمنطق VixSrc)
+        // Extract Audio Tracks from M3U8 Playlist
         // ============================================
         if (qualityStreamsMap.size > 0) {
-            // نأخذ أول رابط من qualityStreamsMap
+            // Use the first available stream URL to derive the playlist URL
             const firstEntry = qualityStreamsMap.values().next().value;
             if (firstEntry && firstEntry.url) {
                 const indexUrl = firstEntry.url;
-                // محاولة تحويل إلى master.m3u8
+                // Attempt to resolve the corresponding master.m3u8 URL
                 let masterUrl = indexUrl.replace(/\/[^/]+\.m3u8$/, '/master.m3u8');
-                // إذا كان الرابط يحتوي على index_XXX، نستبدله بـ master
+                // Replace index_XXX playlists with master.m3u8
                 masterUrl = masterUrl.replace(/\/index_\d+\.m3u8$/, '/master.m3u8');
-                // إذا لم يتغير، نستخدم الرابط نفسه
+                // Fall back to the original URL if it is already a master playlist
                 if (masterUrl === indexUrl) {
-                    // قد يكون الرابط أصلاً master
                     masterUrl = indexUrl;
                 }
 
                 console.log(`[CastleTV] Attempting to fetch master playlist: ${masterUrl}`);
                 let playlistContent = await fetchPlaylistContent(masterUrl);
                 if (!playlistContent) {
-                    // إذا فشل master، نجرب index نفسه
+                    // Fall back to the index playlist if master fails
                     console.log(`[CastleTV] Master failed, trying index playlist: ${indexUrl}`);
                     playlistContent = await fetchPlaylistContent(indexUrl);
                 }
@@ -441,14 +462,14 @@ async function getCastletvStreams(tmdbId, mediaType = 'movie', seasonNum = null,
             }
         }
 
-        // إذا لم نجد audioTracks، نضيف مساراً افتراضياً (لغة الملف)
+        // Add a default fallback audio track when none are parsed from M3U8
         if (globalAudioTracks.length === 0) {
             const defaultLang = originalLanguage || 'en';
             globalAudioTracks.push({
                 language: defaultLang,
                 label: getLanguageName(defaultLang),
                 name: getLanguageName(defaultLang),
-                uri: null, // لا يوجد رابط منفصل، سيستخدم المسار المدمج في الفيديو
+                uri: null, // No separate URI; uses embedded video audio track
                 isDefault: true,
                 isForced: false,
                 channels: null,
@@ -457,7 +478,7 @@ async function getCastletvStreams(tmdbId, mediaType = 'movie', seasonNum = null,
             console.log(`[CastleTV] No audio tracks found; added default '${defaultLang}' as fallback.`);
         }
 
-        // ترتيب audioTracks: نضع اللغة الأصلية أو الإنجليزية أولاً ونجعلها default
+        // Prioritize the original language or English and mark it as default
         const preferredLang = originalLanguage || 'en';
         const preferredIndex = globalAudioTracks.findIndex(t => t.language === preferredLang || t.language === 'en');
         if (preferredIndex > 0) {
@@ -501,7 +522,10 @@ async function getCastletvStreams(tmdbId, mediaType = 'movie', seasonNum = null,
     }
 }
 
-// دالة مساعدة لتسمية اللغة (مستنسخة من VixSrc)
+// ============================================
+// Language Helpers
+// ============================================
+
 function getLanguageName(langCode) {
     const map = {
         'en': 'English', 'eng': 'English', 'english': 'English',
