@@ -1,4 +1,9 @@
-// src/utils/titleMatch.js
+/**
+ * Compute a simple character-inclusion similarity ratio between two strings.
+ * @param {string} str1 - First string.
+ * @param {string} str2 - Second string.
+ * @returns {number} Similarity score between 0 and 1.
+ */
 function similarity(str1, str2) {
     const s1 = str1.toLowerCase().replace(/[^a-z0-9]/g, '');
     const s2 = str2.toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -14,6 +19,13 @@ function similarity(str1, str2) {
     return matches / longer.length;
 }
 
+/**
+ * Find the closest title/year match among candidate entries.
+ * @param {{title: string, year?: string|number}} target - Target media metadata.
+ * @param {Array<{title: string, year?: string|number}>} candidates - Candidate items.
+ * @param {Object} [options] - Reserved options parameter.
+ * @returns {{best: Object|null}} Best matching candidate or null if below threshold.
+ */
 function findBestMatch(target, candidates, options = {}) {
     let best = null;
     let bestScore = -1;
@@ -38,9 +50,15 @@ function findBestMatch(target, candidates, options = {}) {
     return { best };
 }
 
+/**
+ * Retry title matching across multiple query variants until a match is found.
+ * @param {{title: string, year?: string|number}} target - Target media metadata.
+ * @param {string[]} variants - Query string variants to try in order.
+ * @param {Function} searchFn - Async search function accepting a query variant.
+ * @param {Object} [options] - Reserved options parameter.
+ * @returns {Promise<{best: Object|null}>} Raw matched result or null.
+ */
 async function findBestMatchWithRetry(target, variants, searchFn, options = {}) {
-    let best = null;
-    let bestScore = -1;
     for (const variant of variants) {
         const results = await searchFn(variant);
         if (!results || results.length === 0) continue;
