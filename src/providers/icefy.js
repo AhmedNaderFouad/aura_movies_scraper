@@ -1,11 +1,13 @@
-// src/providers/icefy.js
-// Icefy Provider - Fetches HLS streams from streams.icefy.top
-// Part of AuraMovies local scrapers collection
+/**
+ * @file Icefy provider module (built on @omss/framework BaseProvider).
+ * @module providers/icefy
+ * Exports: { getStreams, scrape }
+ */
 
 const { BaseProvider } = require('@omss/framework');
 
 // ============================================
-//  IcefyProvider Class
+// IcefyProvider Class
 // ============================================
 
 class IcefyProvider extends BaseProvider {
@@ -24,9 +26,9 @@ class IcefyProvider extends BaseProvider {
         };
     }
 
-    // -----------------------------------------------------------------
+    // ============================================
     // OMSS Required Methods
-    // -----------------------------------------------------------------
+    // ============================================
 
     async getMovieSources(media) {
         return this.getSources(media);
@@ -36,9 +38,9 @@ class IcefyProvider extends BaseProvider {
         return this.getSources(media);
     }
 
-    // -----------------------------------------------------------------
+    // ============================================
     // Core Logic
-    // -----------------------------------------------------------------
+    // ============================================
 
     async getSources(media) {
         try {
@@ -92,9 +94,9 @@ class IcefyProvider extends BaseProvider {
         }
     }
 
-    // -----------------------------------------------------------------
+    // ============================================
     // Helpers
-    // -----------------------------------------------------------------
+    // ============================================
 
     buildApiUrl(media) {
         if (media.type === 'movie') {
@@ -120,7 +122,7 @@ class IcefyProvider extends BaseProvider {
 }
 
 // ============================================
-//  Exported Function for server.js
+// Exported Function for server.js
 // ============================================
 
 /**
