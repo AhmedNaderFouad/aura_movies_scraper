@@ -1,17 +1,20 @@
-// src/providers/allwish.js
-// AllWish Provider - Anime & TV Shows (with English audio support)
-// Part of AuraMovies local scrapers collection
+/**
+ * @file AllWish provider module (anime & TV shows with English audio support).
+ * @module providers/allwish
+ * Exports: { getStreams, scrape }
+ */
 
 const cheerio = require('cheerio');
+const { getTmdbApiKey } = require('../utils/tmdbKey');
 
 // ============================================
-//  Configuration
+// Configuration
 // ============================================
 
 const BASE_URL = 'https://all-wish.me';
 
-//  API Key from environment variables (hidden from GitHub)
-const TMDB_API_KEY = process.env.TMDB_API_KEY || '2194dd3db7b2fbdc87cfc20cbda3b0d2';
+// API key loaded from environment variables via centralized helper
+const TMDB_API_KEY = getTmdbApiKey();
 
 const XML_HEADER = {
   'X-Requested-With': 'XMLHttpRequest',
@@ -19,7 +22,7 @@ const XML_HEADER = {
 };
 
 // ============================================
-//  Utility Functions
+// Utility Functions
 // ============================================
 
 /**
@@ -137,7 +140,7 @@ function generateEpisodeVrf(episodeId) {
 }
 
 // ============================================
-//  Stream Extraction Functions
+// Stream Extraction Functions
 // ============================================
 
 /**
@@ -251,9 +254,17 @@ function findBestMatch(results, targetTitle, targetYear) {
 }
 
 // ============================================
-//  Main Stream Function (exported)
+// Main Stream Function (exported)
 // ============================================
 
+/**
+ * Fetch streams from AllWish for the given TMDB entry.
+ * @param {string|number} tmdbId - TMDB or IMDb identifier.
+ * @param {string} [mediaType='movie'] - Media type ('movie' or 'tv').
+ * @param {number} [season=1] - Season number for TV series.
+ * @param {number} [episode=1] - Episode number for TV series.
+ * @returns {Promise<Array<Object>>} Array of stream objects.
+ */
 async function getStreams(tmdbId, mediaType = 'movie', season = 1, episode = 1) {
   try {
     // 1. Get TMDB details
@@ -261,7 +272,7 @@ async function getStreams(tmdbId, mediaType = 'movie', season = 1, episode = 1) 
     const { title, year } = await getTmdbDetails(tmdbId, mediaType);
     if (!title) return [];
 
-    console.log(`[AllWish] 🔍 Searching for: ${title} (${year || 'Unknown year'})`);
+    console.log(`[AllWish] Searching for: ${title} (${year || 'Unknown year'})`);
 
     // 2. Search
     const searchUrl = `${BASE_URL}/filter?keyword=${encodeURIComponent(title)}`;
@@ -286,11 +297,11 @@ async function getStreams(tmdbId, mediaType = 'movie', season = 1, episode = 1) 
     });
 
     if (results.length === 0) {
-      console.log('[AllWish] ❌ No search results found');
+      console.log('[AllWish] No search results found');
       return [];
     }
 
-    console.log(`[AllWish]  Found ${results.length} search results`);
+    console.log(`[AllWish] Found ${results.length} search results`);
 
     // 4. Find best match
     let bestMatch = findBestMatch(results, title, year);
@@ -401,7 +412,7 @@ async function getStreams(tmdbId, mediaType = 'movie', season = 1, episode = 1) 
 }
 
 // ============================================
-//  Export
+// Export
 // ============================================
 
 module.exports = { getStreams, scrape: getStreams };
