@@ -1,5 +1,8 @@
-// src/providers/vixsrc.js
-// ✅ Cloudscraper-based version — works on Vercel/Codespaces without IP blocks
+/**
+ * @file VixSrc provider module (cloudscraper-based HLS stream resolver).
+ * @module providers/vixsrc
+ * Exports: { getStreams, scrape }
+ */
 
 const cloudscraper = require('cloudscraper');
 
@@ -25,7 +28,7 @@ function getNextUserAgent() {
     return USER_AGENTS[uaIndex++ % USER_AGENTS.length];
 }
 
-// Proxies كاحتياطي لو cloudscraper فشل (نادراً)
+// Fallback proxy services if cloudscraper fails
 const PROXY_SERVICES = [
     (url) => `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`,
     (url) => `https://corsproxy.io/?${encodeURIComponent(url)}`,
@@ -49,7 +52,7 @@ const VIXSRC_HEADERS = {
 };
 
 // ============================================
-// Language Mapping (كما هو)
+// Language Mapping
 // ============================================
 
 const LANGUAGE_MAP = {
@@ -100,7 +103,7 @@ function getLanguageName(langCode) {
 }
 
 // ============================================
-// Utility Functions (كما هو)
+// Utility Functions
 // ============================================
 
 function detectAllLanguages(playlistContent) {
@@ -140,14 +143,14 @@ function detectLanguageFromPlaylist(playlistContent) {
 }
 
 // ============================================
-// 🔥 Core Fetcher — cloudscraper (البديل الجديد لـ axios)
+// Core HTTP Fetcher (cloudscraper)
 // ============================================
 
 /**
- * طلب HTTP باستخدام cloudscraper (يتخطى Cloudflare وحمايات البوت).
- * @param {string} url
- * @param {object} options { method, headers, body, timeout, isJson, retries }
- * @returns {Promise<string|object|null>}
+ * Perform an HTTP request using cloudscraper with retry logic.
+ * @param {string} url - Target request URL.
+ * @param {Object} [options] - Request options ({ method, headers, body, timeout, isJson, retries }).
+ * @returns {Promise<string|Object|null>} Parsed JSON, response body text, or null on failure.
  */
 async function cloudscraperRequest(url, options = {}) {
     const {
@@ -177,7 +180,7 @@ async function cloudscraperRequest(url, options = {}) {
                 timeout,
                 gzip: true,
                 followRedirect: true,
-                retries: 0, // إحنا اللي بندير الـ retries
+                retries: 0, // Retries are handled manually by this loop
             });
 
             if (!response) {
@@ -185,12 +188,12 @@ async function cloudscraperRequest(url, options = {}) {
                 continue;
             }
 
-            // cloudscraper بيرجع string
+            // cloudscraper returns a raw string response
             if (isJson) {
                 try {
                     return JSON.parse(response);
                 } catch {
-                    // أحياناً الـ JSON بيكون مغلف في HTML
+                    // JSON payloads are occasionally wrapped inside HTML
                     const jsonMatch = response.match(/\{[\s\S]*\}/);
                     if (jsonMatch) {
                         try { return JSON.parse(jsonMatch[0]); } catch { /* ignore */ }
@@ -200,7 +203,7 @@ async function cloudscraperRequest(url, options = {}) {
                 }
             }
 
-            console.log(`[Vixsrc] ✅ Success (${response.length} bytes)`);
+            console.log(`[Vixsrc] Success (${response.length} bytes)`);
             return response;
         } catch (err) {
             console.log(`[Vixsrc] Attempt ${attempt + 1} failed: ${err.message}`);
@@ -210,7 +213,7 @@ async function cloudscraperRequest(url, options = {}) {
         }
     }
 
-    // احتياطي أخير: proxify
+    // Last-resort proxy fallback
     console.log('[Vixsrc] cloudscraper failed, trying proxies as last resort...');
     for (const proxyFn of PROXY_SERVICES) {
         try {
@@ -239,7 +242,7 @@ async function cloudscraperRequest(url, options = {}) {
 }
 
 // ============================================
-// API Request Functions (نفس المنطق، بس بـ cloudscraper)
+// API Request Functions
 // ============================================
 
 async function fetchApi(url) {
@@ -277,7 +280,7 @@ async function fetchEmbedPage(suburl) {
 }
 
 // ============================================
-// Token Extraction & Playlist Processing (كما هو)
+// Token Extraction & Playlist Processing
 // ============================================
 
 function extractTokenData(html) {
@@ -405,9 +408,17 @@ function parsePlaylist(content, masterUrl, pageApiUrl) {
 }
 
 // ============================================
-// Main Stream Function (كما هو)
+// Main Stream Function
 // ============================================
 
+/**
+ * Fetch HLS streams from VixSrc for the given TMDB entry.
+ * @param {string|number} tmdbId - TMDB identifier.
+ * @param {string} [mediaType='movie'] - Media type ('movie' or 'tv').
+ * @param {number} [seasonNum=1] - Season number for TV series.
+ * @param {number} [episodeNum=1] - Episode number for TV series.
+ * @returns {Promise<Array<Object>>} Array of stream objects.
+ */
 async function getStreams(tmdbId, mediaType = 'movie', seasonNum = 1, episodeNum = 1) {
     console.log(`[Vixsrc] Fetching streams for TMDB ID: ${tmdbId}, Type: ${mediaType}`);
     console.log(`[Vixsrc] Running on ${IS_VERCEL ? 'Vercel/Codespaces' : 'Localhost'} (cloudscraper mode)`);
