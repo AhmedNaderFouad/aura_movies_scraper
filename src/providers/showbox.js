@@ -1,3 +1,9 @@
+/**
+ * @file ShowBox / FebBox provider module.
+ * @module providers/showbox
+ * Exports: { getStreams, scrape, getStreamsFromTmdbId, ...helpers }
+ */
+
 require('dotenv').config();
 console.log(`Current DISABLE_CACHE value: '${process.env.DISABLE_CACHE}' (Type: ${typeof process.env.DISABLE_CACHE})`);
 const axios = require('axios');
@@ -5,9 +11,8 @@ const cheerio = require('cheerio');
 const fs = require('fs').promises;
 const path = require('path');
 const crypto = require('crypto');
-// Redis removed: all caching now uses filesystem only.
 
-// --- Cookie Management --- (removed unused cookieIndex/detectedOssGroup)
+// Note: Caching uses filesystem storage only.
 
 
 // Add configurable default region
@@ -153,7 +158,6 @@ const fetchStreamSize = async (url) => {
 
 const FEBBOX_PLAYER_URL = "https://www.febbox.com/file/player";
 const FEBBOX_FILE_SHARE_LIST_URL = "https://www.febbox.com/file/file_share_list";
-// MODIFICATION: Remove SCRAPER_API_URL
 // const SCRAPER_API_URL = 'https://api.scraperapi.com/';
 // TMDB key now sourced from config/env; no hardcoded public key
 const { getTmdbApiKey } = require('../utils/tmdbKey');
@@ -190,12 +194,11 @@ const getFromCache = async (cacheKey, subDir = '') => {
         return null;
     }
 
-    // File system cache only (Redis removed)
+    // Filesystem cache lookup
     const cachePath = path.join(CACHE_DIR, subDir, cacheKey);
     try {
         const fileData = await fs.readFile(cachePath, 'utf-8');
         console.log(`  FILE SYSTEM CACHE HIT for: ${path.join(subDir, cacheKey)}`);
-        // Redis removed: no cross-population
         try {
             return JSON.parse(fileData);
         } catch (e) {
@@ -511,8 +514,6 @@ const extractSpecialTitles = (tmdbData, alternativeTitles = []) => {
 // NEW FUNCTION: Search ShowBox and extract the most relevant URL
 const _searchAndExtractShowboxUrl = async (searchTerm, originalTmdbTitle, mediaYear, showboxScraperInstance, tmdbType, regionPreference = null, tmdbAllTitles = []) => {
     const cacheSubDir = 'showbox_search_results';
-
-    // mediaTypeString removed (was unused after scoring refactor)
 
     // Add a cache version to invalidate previous incorrect cached results
     const CACHE_VERSION = "v15"; // Increment this whenever the search algorithm significantly changes
@@ -961,7 +962,6 @@ const _searchAndExtractShowboxUrl = async (searchTerm, originalTmdbTitle, mediaY
 };
 
 // TMDB helper function to get ShowBox URL from TMDB ID
-// MODIFICATION: Enhanced for better anime and title matching
 const getShowboxUrlFromTmdbInfo = async (tmdbType, tmdbId, regionPreference = null) => {
     const urlCacheSubDir = 'showbox_final_url';
     const urlCacheKey = `v3_${tmdbType}_${tmdbId}.json`;
@@ -1200,7 +1200,6 @@ const getShowboxUrlFromTmdbInfo = async (tmdbType, tmdbId, regionPreference = nu
 };
 
 // Function to fetch sources for a single FID
-// MODIFICATION: Remove scraperApiKey parameter
 const fetchSourcesForSingleFid = async (fidToProcess, shareKey, regionPreference = null, userCookie = null, retryAttempt = 0) => {
     const MAX_RETRIES_SAME_REGION = 1; // Retry once on the same region before falling back
 
@@ -1358,7 +1357,6 @@ class ShowBoxScraper {
         // Store the region preference and user cookie
         this.regionPreference = regionPreference;
         this.userCookie = userCookie;
-        // ScraperAPI key support removed
 
 
 
@@ -1381,7 +1379,6 @@ class ShowBoxScraper {
 
 
     async _makeRequest(url, isJsonExpected = false) {
-        // Removed unused timerLabel variable (profiling optional)
 
         // For JSON requests, we still cache normally since they're small
         if (isJsonExpected) {
@@ -1398,8 +1395,6 @@ class ShowBoxScraper {
 
         // Always make direct requests
         const requestUrl = url;
-
-        // Removed console.time call (timerLabel removed)
 
         // Get the cookie with region preference if site requires it
         let cookieValue = null;
@@ -1440,12 +1435,10 @@ class ShowBoxScraper {
                 const cacheKey = `${urlHash}.json`;
                 await saveToCache(cacheKey, responseData, cacheSubDir);
             }
-            // timerLabel removed; profiling disabled
             return responseData;
         } catch (error) {
             const errorMessage = error.response ? `${error.message} (Status: ${error.response.status})` : error.message;
             console.log(`ShowBoxScraper: Request failed for ${url}: ${errorMessage}`);
-            // timerLabel removed; profiling disabled
             return null;
         }
     }
@@ -1568,7 +1561,6 @@ class ShowBoxScraper {
 
             if (!contentInfo || !contentInfo.id || !contentInfo.type) {
                 console.log(`ShowBoxScraper: Could not determine content ID/type for ${showboxUrl}.`);
-                // console.timeEnd removed (timerLabel eliminated)
                 return [];
             }
 
@@ -1616,7 +1608,6 @@ class ShowBoxScraper {
 
             if (!apiResponseStr) {
                 console.log(`ShowBoxScraper: Failed to get response from ShowBox share_link API`);
-                // console.timeEnd removed (timerLabel eliminated)
                 return [];
             }
 
@@ -1625,7 +1616,6 @@ class ShowBoxScraper {
                 if (apiResponseJson.code === 1 && apiResponseJson.data && apiResponseJson.data.link) {
                     const febboxShareUrl = apiResponseJson.data.link;
                     console.log(`ShowBoxScraper: Successfully fetched FebBox URL: ${febboxShareUrl} from API`);
-                    // timerLabel removed; profiling disabled
                     return [{
                         "showbox_title": title,
                         "febbox_share_url": febboxShareUrl,
@@ -1634,27 +1624,22 @@ class ShowBoxScraper {
                     }];
                 } else {
                     console.log(`ShowBoxScraper: ShowBox share_link API did not succeed for '${title}'.`);
-                    // timerLabel removed; profiling disabled
                     return [];
                 }
             } catch (e) {
                 console.log(`ShowBoxScraper: Error decoding JSON from ShowBox share_link API: ${e.message}`);
-                // timerLabel removed; profiling disabled
                 return [];
             }
         } catch (error) {
             // Catch any unexpected errors from the outer logic
             console.error(`ShowBoxScraper: Unexpected error in extractFebboxShareLinks for ${showboxUrl}: ${error.message}`);
-            // console.timeEnd removed (timerLabel eliminated)
             return [];
         }
     }
 }
 
 // Function to extract FIDs from FebBox share page
-// MODIFICATION: Accept scraperApiKey -> MODIFICATION: Remove scraperApiKey
 const extractFidsFromFebboxPage = async (febboxUrl, regionPreference = null, userCookie = null) => {
-    // Removed timerLabel profiling label from extractFidsFromFebboxPage
     let directSources = []; // Initialize directSources
     const cacheSubDirParsed = 'febbox_parsed_page'; // Only cache parsed data
     const urlHash = crypto.createHash('md5').update(febboxUrl).digest('hex');
@@ -1663,8 +1648,6 @@ const extractFidsFromFebboxPage = async (febboxUrl, regionPreference = null, use
     // Check for cached parsed data first
     const cachedParsedData = await getFromCache(cacheKeyParsed, cacheSubDirParsed);
     if (cachedParsedData && typeof cachedParsedData === 'object') { // Ensure it's an object
-        // console.log(`  CACHE HIT for parsed FebBox page data: ${febboxUrl}`);
-        // profiling disabled (timerLabel removed)
         return cachedParsedData; // Return { fids, shareKey, directSources }
     }
     // console.log(`  CACHE MISS for parsed FebBox page data: ${febboxUrl}`);
@@ -1675,7 +1658,6 @@ const extractFidsFromFebboxPage = async (febboxUrl, regionPreference = null, use
     const baseHeaders = { 'Cookie': `ui=${cookieForRequest}` };
     const fetchTimerLabel = `extractFidsFromFebboxPage_fetch_${febboxUrl.replace(/[^a-zA-Z0-9]/g, '')}`;
 
-    // MODIFICATION: Removed ScraperAPI conditional logic
     // const useScraperApi = process.env.USE_SCRAPER_API === 'true';
     // const scraperApiKey = process.env.SCRAPER_API_KEY_VALUE;
 
@@ -1700,7 +1682,6 @@ const extractFidsFromFebboxPage = async (febboxUrl, regionPreference = null, use
     } catch (error) {
         console.log(`Failed to fetch FebBox page: ${error.message}`);
         if (fetchTimerLabel) console.timeEnd(fetchTimerLabel); // Ensure timer ends on error if started
-        // console.timeEnd(timerLabel);
         return { fids: [], shareKey: null, directSources: [] };
     }
 
@@ -1719,7 +1700,6 @@ const extractFidsFromFebboxPage = async (febboxUrl, regionPreference = null, use
 
     if (!shareKey) {
         console.log(`Warning: Could not extract share_key from ${febboxUrl}`);
-        // console.timeEnd(timerLabel);
         return { fids: [], shareKey: null };
     }
 
@@ -1754,7 +1734,6 @@ const extractFidsFromFebboxPage = async (febboxUrl, regionPreference = null, use
     const fileElements = $('div.file');
     if (fileElements.length === 0 && !(directSources && directSources.length > 0)) { // Check if directSources also not found
         console.log(`No files or direct sources found on FebBox page: ${febboxUrl}`);
-        // console.timeEnd(timerLabel);
         return { fids: [], shareKey, directSources: [] }; // Return empty directSources as well
     }
 
@@ -1770,13 +1749,10 @@ const extractFidsFromFebboxPage = async (febboxUrl, regionPreference = null, use
     // At the end of the function, before returning, save the parsed data
     const parsedResult = { fids: [...new Set(videoFidsFound)], shareKey, directSources };
     await saveToCache(cacheKeyParsed, parsedResult, cacheSubDirParsed);
-    // console.log(`  SAVED PARSED FebBox page data to cache: ${febboxUrl}`);
-    // profiling disabled (timerLabel removed)
     return parsedResult;
 };
 
 // Function to convert IMDb ID to TMDB ID using TMDB API
-// MODIFICATION: Accept expectedType parameter to prioritize correct content type
 const convertImdbToTmdb = async (imdbId, regionPreference = null, expectedType = null) => {
     console.time(`convertImdbToTmdb_total_${imdbId}`);
     if (!imdbId || !imdbId.startsWith('tt')) {
@@ -2090,8 +2066,7 @@ const getStreamsFromTmdbId = async (tmdbType, tmdbId, seasonNum = null, episodeN
 };
 
 // Function to handle TV shows with seasons and episodes
-// MODIFICATION: Accept scraperApiKey -> MODIFICATION: Remove scraperApiKey
-// New parameter: resolveFids, defaults to true. If false, skips fetching sources for FIDs.
+// Parameter resolveFids defaults to true; when false, skips fetching sources for FIDs.
 const processShowWithSeasonsEpisodes = async (febboxUrl, showboxTitle, seasonNum, episodeNum, resolveFids = true, regionPreference = null, userCookie = null, retryAttempt = 0) => {
     const processTimerLabel = `processShowWithSeasonsEpisodes_total_s${seasonNum}` + (episodeNum ? `_e${episodeNum}` : '_all') + (resolveFids ? '_resolve' : '_noresolve') + (retryAttempt > 0 ? `_retry${retryAttempt}` : '');
     console.time(processTimerLabel);
@@ -2726,8 +2701,7 @@ const sortStreamsByQuality = (streams) => {
 // Initialize the cache directory
 ensureCacheDir(CACHE_DIR).catch(console.error);
 
-// Fallback cookie loader removed (legacy loadFallbackCookies was deprecated).
-// No-op now: runtime only uses user-supplied cookies from config/override.
+// No-op: runtime only uses user-supplied cookies from config/override.
 
 // PStream API Configuration
 const PSTREAM_API_BASE_URL = 'https://fed-api.pstream.mov';
@@ -3150,6 +3124,16 @@ const generateLanguageStreams = async (masterM3u8Url, baseStream, originalLangua
 };
 
 
+/**
+ * Fetch streams from ShowBox/FebBox for the given TMDB entry.
+ * @param {string|number} tmdbId - TMDB identifier.
+ * @param {string} [mediaType='movie'] - Media type ('movie' or 'tv').
+ * @param {number|null} [seasonNum=null] - Season number for TV series.
+ * @param {number|null} [episodeNum=null] - Episode number for TV series.
+ * @param {string|null} [regionPreference=null] - Optional FebBox region override.
+ * @param {string|null} [userCookie=null] - Optional session cookie override.
+ * @returns {Promise<Array<Object>>} Array of stream objects.
+ */
 const getStreams = async (tmdbId, mediaType = 'movie', seasonNum = null, episodeNum = null, regionPreference = null, userCookie = null) => {
     console.log(`[ShowBox] getStreams called: tmdbId=${tmdbId}, type=${mediaType}, season=${seasonNum}, episode=${episodeNum}`);
     
@@ -3184,6 +3168,14 @@ const getStreams = async (tmdbId, mediaType = 'movie', seasonNum = null, episode
     }
 };
 
+/**
+ * Convenience wrapper around {@link getStreams} using default region and cookie settings.
+ * @param {string|number} tmdbId - TMDB identifier.
+ * @param {string} [mediaType='movie'] - Media type ('movie' or 'tv').
+ * @param {number|null} [seasonNum=null] - Season number for TV series.
+ * @param {number|null} [episodeNum=null] - Episode number for TV series.
+ * @returns {Promise<Array<Object>>} Array of stream objects.
+ */
 const scrape = async (tmdbId, mediaType = 'movie', seasonNum = null, episodeNum = null) => {
     console.log(`[ShowBox] scrape called: tmdbId=${tmdbId}, type=${mediaType}`);
     return await getStreams(tmdbId, mediaType, seasonNum, episodeNum);
