@@ -1,6 +1,11 @@
-// src/utils/tmdb.js
 const { getTmdbApiKey } = require('./tmdbKey');
 
+/**
+ * Fetch TMDB metadata details for a movie or TV show.
+ * @param {'movie'|'tv'} type - TMDB media type.
+ * @param {string|number} tmdbId - TMDB identifier.
+ * @returns {Promise<Object>} Parsed TMDB response payload.
+ */
 async function getDetails(type, tmdbId) {
     const apiKey = getTmdbApiKey();
     if (!apiKey) throw new Error('TMDB API key missing');
@@ -10,6 +15,12 @@ async function getDetails(type, tmdbId) {
     return res.json();
 }
 
+/**
+ * Resolve the IMDb ID for a given TMDB entry.
+ * @param {'movie'|'tv'} type - TMDB media type.
+ * @param {string|number} tmdbId - TMDB identifier.
+ * @returns {Promise<string|null>} IMDb ID or null if unavailable.
+ */
 async function resolveImdbId(type, tmdbId) {
     const apiKey = getTmdbApiKey();
     if (!apiKey) throw new Error('TMDB API key missing');
@@ -20,6 +31,13 @@ async function resolveImdbId(type, tmdbId) {
     return data.imdb_id || null;
 }
 
+/**
+ * Search TMDB by title and optional year, returning the top match's IMDb ID.
+ * @param {string} title - Media title to search for.
+ * @param {string|number} [year] - Optional release year filter.
+ * @param {string} [type] - Media type ('series' maps to 'tv', otherwise 'movie').
+ * @returns {Promise<string|null>} IMDb ID or null if not found.
+ */
 async function tmdbTitleToImdbId(title, year, type) {
     const apiKey = getTmdbApiKey();
     if (!apiKey) return null;
