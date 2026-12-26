@@ -1,4 +1,14 @@
+/**
+ * @file NetMirror provider module.
+ * @module providers/netmirror
+ * Exports: { getStreams }
+ */
+
 const { getDetails } = require('../utils/tmdb');
+
+// ============================================
+// Constants & Configuration
+// ============================================
 
 const STREAM_CACHE_TTL = 25 * 60 * 1000;
 const PLATFORM_ORDER = ['netflix', 'primevideo', 'hotstar', 'disney'];
@@ -284,6 +294,18 @@ function hdOnly(streams, forceHd) {
     return hd.length ? hd : streams;
 }
 
+// ============================================
+// Main Export Function
+// ============================================
+
+/**
+ * Fetch streams from NetMirror for the given TMDB entry.
+ * @param {string|number} tmdbId - TMDB identifier.
+ * @param {string} [mediaType='movie'] - Media type ('movie' or 'tv').
+ * @param {number|null} [seasonNum=null] - Season number for TV series.
+ * @param {number|null} [episodeNum=null] - Episode number for TV series.
+ * @returns {Promise<Array<Object>>} Array of stream objects.
+ */
 async function getNetmirrorStreams(tmdbId, mediaType = 'movie', seasonNum = null, episodeNum = null) {
     console.log(`[NetMirror] Fetching streams for TMDB ID: ${tmdbId}, Type: ${mediaType}`);
 
