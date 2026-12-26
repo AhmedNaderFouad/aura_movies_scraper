@@ -1,4 +1,14 @@
+/**
+ * @file VaPlayer provider module.
+ * @module providers/vaplayer
+ * Exports: { getStreams }
+ */
+
 const { resolveImdbId } = require('../utils/tmdb');
+
+// ============================================
+// Constants & Configuration
+// ============================================
 
 const STREAM_API = 'https://streamdata.vaplayer.ru/api.php';
 const PLAYER_ORIGIN = 'https://nextgencloudfabric.com';
@@ -73,6 +83,18 @@ function toStreams(data, labelSuffix = '') {
     }));
 }
 
+// ============================================
+// Main Export Function
+// ============================================
+
+/**
+ * Fetch streams from VaPlayer for the given TMDB entry.
+ * @param {string|number} tmdbId - TMDB identifier.
+ * @param {string} [mediaType='movie'] - Media type ('movie' or 'tv').
+ * @param {number|null} [seasonNum=null] - Season number for TV series.
+ * @param {number|null} [episodeNum=null] - Episode number for TV series.
+ * @returns {Promise<Array<Object>>} Array of stream objects.
+ */
 async function getVaplayerStreams(tmdbId, mediaType = 'movie', seasonNum = null, episodeNum = null) {
     console.log(`[VaPlayer] Fetching streams for TMDB ID: ${tmdbId}, Type: ${mediaType}`);
 
