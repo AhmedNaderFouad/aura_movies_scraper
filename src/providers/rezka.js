@@ -1,5 +1,8 @@
-// Nuvio provider: HDRezka (rezka.ag, fallback mirror rezka-tv.org)
-//
+/**
+ * @file HDRezka provider module (rezka.ag, fallback mirror rezka-tv.org).
+ * @module providers/rezka
+ * Exports: { getStreams }
+ */
 // JS twin of the native .cs3 plugin (nuvio-rezka), for Nuvio clients that only run JS
 // scrapers (Nuvio Mobile on phones/tablets). Behaviour verified live against the site:
 //  - Every mirror sits behind Anubis, a proof-of-work gate (not a CAPTCHA): sha256(randomData +
@@ -15,7 +18,7 @@
 // Written as plain Promise chains (no async/await) so it also runs on runtimes that do not
 // support async functions in dynamically loaded providers.
 
-var TMDB_API_KEY = '439c478a771f35c05022f9feabcca01c';
+var TMDB_API_KEY = (typeof require === 'function' ? require('../utils/tmdbKey').getTmdbApiKey() : '');
 var DOMAINS = ['rezka.ag', 'rezka-tv.org'];
 var UA = 'okhttp/4.12.0';
 var PARALLEL = 6;
@@ -794,6 +797,18 @@ function diagnose(streams) {
   });
 }
 
+// ============================================
+// Main Export Function
+// ============================================
+
+/**
+ * Fetch streams from HDRezka for the given TMDB entry.
+ * @param {string|number} tmdbId - TMDB identifier.
+ * @param {string} mediaType - Media type ('movie' or 'tv').
+ * @param {number} [season] - Season number for TV series.
+ * @param {number} [episode] - Episode number for TV series.
+ * @returns {Promise<Array<Object>>} Array of stream objects.
+ */
 function getStreams(tmdbId, mediaType, season, episode) {
   _trace = [];
   _started = Date.now();
