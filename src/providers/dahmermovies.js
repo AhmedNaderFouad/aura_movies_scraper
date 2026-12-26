@@ -1,7 +1,8 @@
-// src/providers/dahmermovies.js
-// DahmerMovies Provider - Extracts direct video links from a.111477.xyz
-// Supports movies and TV series with episode filtering and quality sorting
-// Part of AuraMovies local scrapers collection
+/**
+ * @file DahmerMovies provider module (extracts direct links for movies and TV series).
+ * @module providers/dahmermovies
+ * Exports: { getStreams, scrape }
+ */
 
 const axios = require('axios');
 const { getTmdbApiKey } = require('../utils/tmdbKey');
@@ -115,12 +116,17 @@ async function getTmdbDetails(tmdbId, mediaType, tmdbApiKey) {
 // ============================================
 
 /**
- * Fetch streams from DahmerMovies
- * @param {string|number} tmdbId - TMDB ID
- * @param {string} mediaType - 'movie' or 'tv'
- * @param {number} seasonNum - Season number (tv only)
- * @param {number} episodeNum - Episode number (tv only)
- * @returns {Promise<Array>} Array of stream objects
+// ============================================
+// Main Export Function
+// ============================================
+
+/**
+ * Fetch streams from DahmerMovies for the given TMDB entry.
+ * @param {string|number} tmdbId - TMDB identifier.
+ * @param {string} [mediaType='movie'] - Media type ('movie' or 'tv').
+ * @param {number} [seasonNum=1] - Season number (TV only).
+ * @param {number} [episodeNum=1] - Episode number (TV only).
+ * @returns {Promise<Array<Object>>} Array of stream objects.
  */
 async function getStreams(tmdbId, mediaType = 'movie', seasonNum = 1, episodeNum = 1) {
     console.log(`[DahmerMovies] Searching for ${mediaType} ${tmdbId}`);
