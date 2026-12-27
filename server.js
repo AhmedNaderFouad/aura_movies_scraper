@@ -23,20 +23,23 @@ const PROVIDER_META = {
     '67movies': { name: '67Movies', type: 'direct', priority: 2 },
     'onetouchtv': { name: 'OneTouchTV', type: 'direct', priority: 2 },
     'netmirror': { name: 'netmirror', type: 'direct', priority: 2 },
+    'movix': { name: 'Movix', type: 'direct', priority: 2 },
     //========Needs Fixing========//
-    // 'allwish': { name: 'AllWish', type: 'direct', priority: 1 },
+    //'castle': { name: 'Castle', type: 'direct', priority: 2 },
     // 'vixsrc': { name: 'VixSrc', type: 'direct', priority: 1 },
     // 'showbox': { name: 'Showbox', type: 'direct', priority: 2 },
     // 'vaplayer': { name: 'VaPlayer', type: 'direct', priority: 2 },
     // 'vidlink': { name: 'VidLink', type: 'direct', priority: 2 },
     // 'rezka': { name: 'HDRezka', type: 'direct', priority: 1 },
     // 'streamflix': { name: 'StreamFlix', type: 'direct', priority: 2 },
-    //'zxcstreams': { name: 'ZXCStreams', type: 'direct', priority: 2 },
-    //'icefy': { name: 'Icefy', type: 'direct', priority: 1 },
-    //'dahmermovies': { name: 'DahmerMovies', type: 'direct', priority: 2 },
-    //'fourkHDhub': { name: '4KHDHub', type: 'direct', priority: 2 },
-    //'castletv': { name: 'CastleTV', type: 'direct', priority: 2 },
-    //'hdghartv': { name: 'HDGharTV', type: 'direct', priority: 2 },
+    // 'zxcstreams': { name: 'ZXCStreams', type: 'direct', priority: 2 },
+    // 'icefy': { name: 'Icefy', type: 'direct', priority: 1 },
+    // 'dahmermovies': { name: 'DahmerMovies', type: 'direct', priority: 2 },
+    // 'fourkHDhub': { name: '4KHDHub', type: 'direct', priority: 2 },
+    // 'hdghartv': { name: 'HDGharTV', type: 'direct', priority: 2 },
+    // 'castletv': { name: 'CastleTV', type: 'direct', priority: 2 },
+    //'vegamovies': { name: 'VegaMovies', type: 'direct', priority: 2 },
+
 };
 
 const PROVIDER_PRIORITY = [
@@ -46,20 +49,23 @@ const PROVIDER_PRIORITY = [
     '67movies',
     'netmirror',
     'onetouchtv',
+    'movix',
     //========Needs Fixing========//
     // 'vixsrc',
     // 'vaplayer',
-    // 'allwish',
     // 'showbox',
     // 'vidlink',
     // 'rezka',
     // 'streamflix',
-    //'zxcstreams',
-    //'castletv',
-    //'hdghartv',
-    //'dahmermovies',
-    //'icefy',
-    //'fourkHDhub',
+    // 'zxcstreams',
+    // 'hdghartv',
+    // 'dahmermovies', 
+    // 'icefy',
+    // 'fourkHDhub',
+    // 'castletv',
+    // 'castle',
+    //'vegamovies',
+
 ];
 
 // =============================================

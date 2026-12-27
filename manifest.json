@@ -1,5 +1,5 @@
 {
-  "name": "Phisher's Repo",
+  "name": "ِAura Movies Team",
   "version": "1.0.0",
   "scrapers": [
     {
@@ -7,7 +7,7 @@
       "name": "MoviesDrive",
       "description": "MoviesDrive streaming with multiple quality options and versions",
       "version": "1.1.1",
-      "author": "Phisher",
+      "author": "Aura Movies Team",
       "supportedTypes": [
         "movie",
         "tv"
@@ -28,7 +28,7 @@
       "name": "AllWish",
       "description": "AllWish Anime Streaming",
       "version": "1.0.0",
-      "author": "Phisher",
+      "author": "Aura Movies Team",
       "supportedTypes": [
         "movie",
         "tv",
