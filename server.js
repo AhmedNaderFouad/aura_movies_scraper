@@ -20,7 +20,6 @@ const PROVIDER_META = {
     'cinejoy': { name: 'Cinejoy', type: 'direct', priority: 1 },
     'oneshows': { name: '1Shows', type: 'direct', priority: 2 },
     'lamovie': { name: 'LaMovie', type: 'direct', priority: 2 },
-    '67movies': { name: '67Movies', type: 'direct', priority: 2 },
     'onetouchtv': { name: 'OneTouchTV', type: 'direct', priority: 2 },
     'netmirror': { name: 'netmirror', type: 'direct', priority: 2 },
     'movix': { name: 'Movix', type: 'direct', priority: 2 },
@@ -40,18 +39,18 @@ const PROVIDER_META = {
     // 'hdghartv': { name: 'HDGharTV', type: 'direct', priority: 2 },
     // 'castletv': { name: 'CastleTV', type: 'direct', priority: 2 },
     // 'vegamovies': { name: 'VegaMovies', type: 'direct', priority: 2 },
+    // '67movies': { name: '67Movies', type: 'direct', priority: 2 },
 
 };
 
 const PROVIDER_PRIORITY = [
     'cinejoy',
-    'oneshows',
-    'lamovie',
-    '67movies',
-    'netmirror',
-    'onetouchtv',
     'movix',
     'movy',
+    'oneshows',
+    'lamovie',
+    'netmirror',
+    'onetouchtv',
     //========Needs Fixing========//
     // 'vixsrc',
     // 'vaplayer',
@@ -67,6 +66,8 @@ const PROVIDER_PRIORITY = [
     // 'castletv',
     // 'castle',
     // 'vegamovies',
+    // '67movies',
+
 
 ];
 
