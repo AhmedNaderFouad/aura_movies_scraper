@@ -24,6 +24,7 @@ const PROVIDER_META = {
     'onetouchtv': { name: 'OneTouchTV', type: 'direct', priority: 2 },
     'netmirror': { name: 'netmirror', type: 'direct', priority: 2 },
     'movix': { name: 'Movix', type: 'direct', priority: 2 },
+    'movy': { name: 'Movy', type: 'direct', priority: 2 },
     //========Needs Fixing========//
     //'castle': { name: 'Castle', type: 'direct', priority: 2 },
     // 'vixsrc': { name: 'VixSrc', type: 'direct', priority: 1 },
@@ -38,7 +39,7 @@ const PROVIDER_META = {
     // 'fourkHDhub': { name: '4KHDHub', type: 'direct', priority: 2 },
     // 'hdghartv': { name: 'HDGharTV', type: 'direct', priority: 2 },
     // 'castletv': { name: 'CastleTV', type: 'direct', priority: 2 },
-    //'vegamovies': { name: 'VegaMovies', type: 'direct', priority: 2 },
+    // 'vegamovies': { name: 'VegaMovies', type: 'direct', priority: 2 },
 
 };
 
@@ -50,6 +51,7 @@ const PROVIDER_PRIORITY = [
     'netmirror',
     'onetouchtv',
     'movix',
+    'movy',
     //========Needs Fixing========//
     // 'vixsrc',
     // 'vaplayer',
@@ -64,7 +66,7 @@ const PROVIDER_PRIORITY = [
     // 'fourkHDhub',
     // 'castletv',
     // 'castle',
-    //'vegamovies',
+    // 'vegamovies',
 
 ];
 
