@@ -116,13 +116,14 @@ function parseM3u8Variants(content, masterUrl) {
 
 /**
  * Fetch and extract quality variants from an HLS M3U8 playlist URL.
+ * Also validates whether the URL is reachable (HTTP 200 & contains valid #EXTM3U manifest).
  * @param {string} m3u8Url - Master M3U8 URL.
  * @param {Object} [customHeaders={}] - Optional request headers.
- * @returns {Promise<Array<Object>>} Array of quality variant objects.
+ * @returns {Promise<{isValid: boolean, variants: Array<Object>}>}
  */
 async function extractQualitiesFromM3u8(m3u8Url, customHeaders = {}) {
     if (!m3u8Url || typeof m3u8Url !== 'string' || !/\.m3u8(\?|$)/i.test(m3u8Url)) {
-        return [];
+        return { isValid: false, variants: [] };
     }
 
     try {
@@ -140,16 +141,22 @@ async function extractQualitiesFromM3u8(m3u8Url, customHeaders = {}) {
         });
         clearTimeout(timer);
 
-        if (!response.ok) return [];
+        if (!response.ok) return { isValid: false, variants: [] };
         const content = await response.text();
-        return parseM3u8Variants(content, m3u8Url);
+        if (!content || !content.includes('#EXTM3U')) {
+            return { isValid: false, variants: [] };
+        }
+
+        const variants = parseM3u8Variants(content, m3u8Url);
+        return { isValid: true, variants };
     } catch (err) {
-        return [];
+        return { isValid: false, variants: [] };
     }
 }
 
 /**
  * Convert API data into stream objects with quality variants.
+ * Discards any Cloudflare-blocked / 403 non-playable URLs to protect client players.
  */
 async function toStreams(data, labelSuffix = '') {
     const streamUrls = data.cast_urls || data.stream_urls || data.urls || [];
@@ -183,22 +190,36 @@ async function toStreams(data, labelSuffix = '') {
         const url = streamUrls[i];
         const baseTitle = `VaPlayer${labelSuffix ? ` ${labelSuffix}` : ''} · HLS ${i + 1}`;
 
-        // Attempt to extract resolution variants from the HLS master m3u8 playlist
-        let variants = [];
+        // Attempt to extract resolution variants & validate m3u8 accessibility
+        let result = { isValid: false, variants: [] };
         try {
-            variants = await extractQualitiesFromM3u8(url, defaultHeaders);
+            result = await extractQualitiesFromM3u8(url, defaultHeaders);
         } catch (e) {
             // Ignored
         }
 
-        if (variants.length > 0) {
-            // Add variant streams for each extracted quality (e.g. 1080p, 720p, 480p)
-            for (const variant of variants) {
+        if (result.isValid) {
+            if (result.variants.length > 0) {
+                // Add variant streams for each extracted quality (e.g. 1080p, 720p, 480p)
+                for (const variant of result.variants) {
+                    streams.push({
+                        name: 'VaPlayer',
+                        title: `${baseTitle} (${variant.label})`,
+                        url: variant.url,
+                        quality: variant.label,
+                        provider: 'VaPlayer',
+                        headers: defaultHeaders,
+                        ...(audioTracks.length ? { audioTracks } : {}),
+                        ...(subtitles.length ? { subtitles } : {})
+                    });
+                }
+            } else {
+                // Add master Auto stream if valid M3U8 manifest was retrieved
                 streams.push({
                     name: 'VaPlayer',
-                    title: `${baseTitle} (${variant.label})`,
-                    url: variant.url,
-                    quality: variant.label,
+                    title: `${baseTitle} (Auto)`,
+                    url,
+                    quality: 'Auto',
                     provider: 'VaPlayer',
                     headers: defaultHeaders,
                     ...(audioTracks.length ? { audioTracks } : {}),
@@ -206,17 +227,7 @@ async function toStreams(data, labelSuffix = '') {
                 });
             }
         } else {
-            // Fallback to master Auto stream if no variants found or fetch failed
-            streams.push({
-                name: 'VaPlayer',
-                title: `${baseTitle} (Auto)`,
-                url,
-                quality: 'Auto',
-                provider: 'VaPlayer',
-                headers: defaultHeaders,
-                ...(audioTracks.length ? { audioTracks } : {}),
-                ...(subtitles.length ? { subtitles } : {})
-            });
+            console.log(`[VaPlayer] Filtered out non-playable / Cloudflare-blocked URL: ${url.substring(0, 60)}...`);
         }
     }
 
