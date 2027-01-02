@@ -24,7 +24,7 @@ function getRandomUserAgent() {
     return USER_AGENTS[uaIndex++ % USER_AGENTS.length];
 }
 
-// Fallback proxy services if Vercel datacenter IPs get blocked
+// Fallback proxy services if Vercel datacenter IPs get blocked by Cloudflare
 const PROXY_SERVICES = [
     (url) => `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`,
     (url) => `https://corsproxy.io/?${encodeURIComponent(url)}`,
@@ -195,7 +195,7 @@ async function scrapeKeepfastEngine(tmdbId, mediaType, seasonNum, episodeNum) {
         // Step 3: Extract window.__LSV hash & key map
         const lsvMatch = playerHtml.match(/window\.__LSV\s*=\s*([\s\S]*?);<\/script>/);
         if (!lsvMatch) {
-            console.log('[VidSrc] Could not locate window.__LSV in player page');
+            console.log('[VidSrc] Could not locate window.__LSV in player page (Title likely unavailable)');
             return streams;
         }
 
@@ -261,55 +261,6 @@ async function scrapeKeepfastEngine(tmdbId, mediaType, seasonNum, episodeNum) {
 }
 
 // ============================================
-// Multi-Server Fallback (keepfast.st / multi)
-// ============================================
-
-async function fetchMultiServers(tmdbId, mediaType, seasonNum, episodeNum) {
-    const isTv = mediaType === 'tv' || mediaType === 'series';
-    const multiPath = isTv
-        ? `/embed/multi/tv/${tmdbId}/${seasonNum}/${episodeNum}?json=1`
-        : `/embed/multi/movie/${tmdbId}?json=1`;
-
-    const extraStreams = [];
-    try {
-        const multiUrl = `https://keepfast.st${multiPath}`;
-        console.log(`[VidSrc] Fetching multi-server mirrors: ${multiUrl}`);
-
-        const res = await httpRequest(multiUrl, {
-            isJson: true,
-            headers: {
-                'Referer': 'https://keepfast.st/',
-            },
-        });
-
-        const servers = res?.servers || [];
-        const langs = res?.langs || [];
-        const all = [...servers, ...langs];
-
-        all.slice(0, 8).forEach((srv) => {
-            if (srv.u) {
-                extraStreams.push({
-                    name: `VidSrc Mirror (${srv.n})`,
-                    title: `VidSrc - ${srv.n}`,
-                    url: srv.u,
-                    quality: 'Auto',
-                    type: srv.u.includes('.m3u8') ? 'hls' : 'embed',
-                    provider: 'vidsrc',
-                    headers: {
-                        'Referer': 'https://keepfast.st/',
-                        'User-Agent': getRandomUserAgent(),
-                    },
-                });
-            }
-        });
-    } catch (e) {
-        console.log(`[VidSrc] Multi-server fetch note: ${e.message}`);
-    }
-
-    return extraStreams;
-}
-
-// ============================================
 // Main Provider Entry Point
 // ============================================
 
@@ -324,26 +275,25 @@ async function fetchMultiServers(tmdbId, mediaType, seasonNum, episodeNum) {
 async function getStreams(tmdbId, mediaType = 'movie', seasonNum = 1, episodeNum = 1) {
     console.log(`[VidSrc] Resolving streams for TMDB: ${tmdbId}, Type: ${mediaType}, S: ${seasonNum}, E: ${episodeNum}`);
 
-    // Primary: Resolve direct HLS m3u8 streams using Cloudscraper / Axios / Proxy fallback
-    let streams = await scrapeKeepfastEngine(tmdbId, mediaType, seasonNum, episodeNum);
+    // Resolve direct HLS m3u8 streams using Cloudscraper / Axios / Proxy fallback
+    const rawStreams = await scrapeKeepfastEngine(tmdbId, mediaType, seasonNum, episodeNum);
 
-    // Fallback: If 0 direct HLS streams were resolved, fetch multi-server mirrors
-    if (streams.length === 0) {
-        console.log('[VidSrc] 0 direct HLS streams resolved, falling back to multi-server mirrors...');
-        streams = await fetchMultiServers(tmdbId, mediaType, seasonNum, episodeNum);
-    }
+    // Strictly filter out non-media / HTML embed URLs to prevent ExoPlayer UnrecognizedInputFormatException crashes
+    const validMediaStreams = rawStreams.filter(s =>
+        s && s.url && (s.type === 'hls' || s.url.includes('.m3u8') || s.url.includes('.mp4') || s.url.includes('.mkv'))
+    );
 
     // Deduplicate streams by URL
     const uniqueStreams = [];
     const seenUrls = new Set();
-    for (const stream of streams) {
-        if (stream.url && !seenUrls.has(stream.url)) {
+    for (const stream of validMediaStreams) {
+        if (!seenUrls.has(stream.url)) {
             seenUrls.add(stream.url);
             uniqueStreams.push(stream);
         }
     }
 
-    console.log(`[VidSrc] Successfully resolved ${uniqueStreams.length} stream(s).`);
+    console.log(`[VidSrc] Successfully resolved ${uniqueStreams.length} playable media stream(s).`);
     return uniqueStreams;
 }
 
