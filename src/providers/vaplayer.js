@@ -1,7 +1,7 @@
 /**
  * @file VaPlayer provider module.
  * @module providers/vaplayer
- * Exports: { getStreams }
+ * Exports: { getStreams, extractQualitiesFromM3u8, parseM3u8Variants }
  */
 
 const { resolveImdbId } = require('../utils/tmdb');
@@ -14,6 +14,9 @@ const STREAM_API = 'https://streamdata.vaplayer.ru/api.php';
 const PLAYER_ORIGIN = 'https://nextgencloudfabric.com';
 const USER_AGENT = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 
+/**
+ * Fetch raw stream data from VaPlayer API.
+ */
 async function fetchStreamData(imdb, type, season, episode) {
     const params = new URLSearchParams({ imdb, type });
     if (type === 'tv' && season != null && episode != null) {
@@ -49,15 +52,107 @@ async function fetchStreamData(imdb, type, season, episode) {
             throw new Error(`VaPlayer API error: ${json.error || `status_code=${json.status_code}`}`);
         }
 
-        return json.data || {};
+        const data = json.data || {};
+        data.subtitles = json.default_subs || json.subtitles || data.subtitles || [];
+        return data;
     } catch (err) {
         console.warn(`[VaPlayer] fetch failed for ${imdb}: ${err.message}`);
         return {};
     }
 }
 
-function toStreams(data, labelSuffix = '') {
-    const streamUrls = data.stream_urls || [];
+/**
+ * Parse quality variants from raw HLS M3U8 content.
+ * @param {string} content - M3U8 text content.
+ * @param {string} masterUrl - Original M3U8 URL.
+ * @returns {Array<Object>} Array of variant objects { label, url, width, height, bandwidth }.
+ */
+function parseM3u8Variants(content, masterUrl) {
+    if (!content || typeof content !== 'string' || !content.includes('#EXT-X-STREAM-INF')) {
+        return [];
+    }
+
+    const variants = [];
+    const baseUrl = masterUrl.substring(0, masterUrl.lastIndexOf('/') + 1);
+    const lines = content.split('\n');
+
+    for (let i = 0; i < lines.length; i++) {
+        const line = lines[i].trim();
+        if (!line.startsWith('#EXT-X-STREAM-INF')) continue;
+
+        const resMatch = line.match(/RESOLUTION=(\d+)x(\d+)/i);
+        const bwMatch = line.match(/BANDWIDTH=(\d+)/i);
+
+        const nextLine = (lines[i + 1] || '').trim();
+        if (!nextLine || nextLine.startsWith('#')) continue;
+
+        const variantUrl = nextLine.startsWith('http') ? nextLine : `${baseUrl}${nextLine}`;
+
+        let height = 0;
+        let width = 0;
+        let label = 'Auto';
+
+        if (resMatch) {
+            width = parseInt(resMatch[1], 10);
+            height = parseInt(resMatch[2], 10);
+            label = `${height}p`;
+        } else if (bwMatch) {
+            label = `${Math.round(parseInt(bwMatch[1], 10) / 1000)}kbps`;
+        }
+
+        variants.push({
+            label,
+            url: variantUrl,
+            width,
+            height,
+            bandwidth: bwMatch ? parseInt(bwMatch[1], 10) : 0
+        });
+    }
+
+    // Sort highest quality first
+    variants.sort((a, b) => b.height - a.height);
+    return variants;
+}
+
+/**
+ * Fetch and extract quality variants from an HLS M3U8 playlist URL.
+ * @param {string} m3u8Url - Master M3U8 URL.
+ * @param {Object} [customHeaders={}] - Optional request headers.
+ * @returns {Promise<Array<Object>>} Array of quality variant objects.
+ */
+async function extractQualitiesFromM3u8(m3u8Url, customHeaders = {}) {
+    if (!m3u8Url || typeof m3u8Url !== 'string' || !/\.m3u8(\?|$)/i.test(m3u8Url)) {
+        return [];
+    }
+
+    try {
+        const controller = new AbortController();
+        const timer = setTimeout(() => controller.abort(), 8000);
+
+        const response = await fetch(m3u8Url, {
+            signal: controller.signal,
+            headers: {
+                'User-Agent': USER_AGENT,
+                'Referer': `${PLAYER_ORIGIN}/`,
+                'Origin': PLAYER_ORIGIN,
+                ...customHeaders
+            }
+        });
+        clearTimeout(timer);
+
+        if (!response.ok) return [];
+        const content = await response.text();
+        return parseM3u8Variants(content, m3u8Url);
+    } catch (err) {
+        return [];
+    }
+}
+
+/**
+ * Convert API data into stream objects with quality variants.
+ */
+async function toStreams(data, labelSuffix = '') {
+    const streamUrls = data.cast_urls || data.stream_urls || data.urls || [];
     
     const audioTracks = (data.audioTracks || data.audios || data.audio || [])
         .filter((a) => (typeof a === 'object' && (a.url || a.file)) || typeof a === 'string')
@@ -68,19 +163,64 @@ function toStreams(data, labelSuffix = '') {
             id: `vaplayer-audio-${i}`
         }));
 
-    return streamUrls.map((url, i) => ({
-        name: 'VaPlayer',
-        title: `VaPlayer${labelSuffix ? ` ${labelSuffix}` : ''} · HLS ${i + 1}`,
-        url,
-        quality: 'Auto',
-        provider: 'VaPlayer',
-        headers: {
-            'Referer': `${PLAYER_ORIGIN}/`,
-            'Origin': PLAYER_ORIGIN,
-            'User-Agent': USER_AGENT
-        },
-        ...(audioTracks.length ? { audioTracks } : {})
-    }));
+    const subtitles = (data.subtitles || [])
+        .filter((s) => (typeof s === 'object' && (s.url || s.file)) || typeof s === 'string')
+        .map((s, i) => ({
+            url: typeof s === 'string' ? s : s.url || s.file,
+            lang: s.lang || s.language || s.label || s.name || 'Unknown',
+            id: `vaplayer-sub-${i}`
+        }));
+
+    const defaultHeaders = {
+        'Referer': `${PLAYER_ORIGIN}/`,
+        'Origin': PLAYER_ORIGIN,
+        'User-Agent': USER_AGENT
+    };
+
+    const streams = [];
+
+    for (let i = 0; i < streamUrls.length; i++) {
+        const url = streamUrls[i];
+        const baseTitle = `VaPlayer${labelSuffix ? ` ${labelSuffix}` : ''} · HLS ${i + 1}`;
+
+        // Attempt to extract resolution variants from the HLS master m3u8 playlist
+        let variants = [];
+        try {
+            variants = await extractQualitiesFromM3u8(url, defaultHeaders);
+        } catch (e) {
+            // Ignored
+        }
+
+        if (variants.length > 0) {
+            // Add variant streams for each extracted quality (e.g. 1080p, 720p, 480p)
+            for (const variant of variants) {
+                streams.push({
+                    name: 'VaPlayer',
+                    title: `${baseTitle} (${variant.label})`,
+                    url: variant.url,
+                    quality: variant.label,
+                    provider: 'VaPlayer',
+                    headers: defaultHeaders,
+                    ...(audioTracks.length ? { audioTracks } : {}),
+                    ...(subtitles.length ? { subtitles } : {})
+                });
+            }
+        } else {
+            // Fallback to master Auto stream if no variants found or fetch failed
+            streams.push({
+                name: 'VaPlayer',
+                title: `${baseTitle} (Auto)`,
+                url,
+                quality: 'Auto',
+                provider: 'VaPlayer',
+                headers: defaultHeaders,
+                ...(audioTracks.length ? { audioTracks } : {}),
+                ...(subtitles.length ? { subtitles } : {})
+            });
+        }
+    }
+
+    return streams;
 }
 
 // ============================================
@@ -109,7 +249,7 @@ async function getVaplayerStreams(tmdbId, mediaType = 'movie', seasonNum = null,
             ? await fetchStreamData(imdbId, 'tv', seasonNum, episodeNum)
             : await fetchStreamData(imdbId, 'movie');
 
-        const streams = toStreams(data, mediaType === 'tv' ? `S${seasonNum}E${episodeNum}` : '');
+        const streams = await toStreams(data, mediaType === 'tv' ? `S${seasonNum}E${episodeNum}` : '');
         console.log(`[VaPlayer] Got ${streams.length} stream(s) for ${imdbId}`);
         return streams;
     } catch (err) {
@@ -118,4 +258,8 @@ async function getVaplayerStreams(tmdbId, mediaType = 'movie', seasonNum = null,
     }
 }
 
-module.exports = { getStreams: getVaplayerStreams };
+module.exports = {
+    getStreams: getVaplayerStreams,
+    extractQualitiesFromM3u8,
+    parseM3u8Variants
+};

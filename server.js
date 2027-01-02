@@ -17,6 +17,8 @@ const app = express();
 const PORT = process.env.PORT || 3000;
 
 const PROVIDER_META = {
+    'vidsrc': { name: 'VidSrc', type: 'direct', priority: 1 },
+    'vaplayer': { name: 'VaPlayer', type: 'direct', priority: 2 },
     'cinejoy': { name: 'Cinejoy', type: 'direct', priority: 1 },
     'oneshows': { name: '1Shows', type: 'direct', priority: 2 },
     'lamovie': { name: 'LaMovie', type: 'direct', priority: 2 },
@@ -28,7 +30,6 @@ const PROVIDER_META = {
     //'castle': { name: 'Castle', type: 'direct', priority: 2 },
     // 'vixsrc': { name: 'VixSrc', type: 'direct', priority: 1 },
     // 'showbox': { name: 'Showbox', type: 'direct', priority: 2 },
-    // 'vaplayer': { name: 'VaPlayer', type: 'direct', priority: 2 },
     // 'vidlink': { name: 'VidLink', type: 'direct', priority: 2 },
     // 'rezka': { name: 'HDRezka', type: 'direct', priority: 1 },
     // 'streamflix': { name: 'StreamFlix', type: 'direct', priority: 2 },
@@ -40,10 +41,11 @@ const PROVIDER_META = {
     // 'castletv': { name: 'CastleTV', type: 'direct', priority: 2 },
     // 'vegamovies': { name: 'VegaMovies', type: 'direct', priority: 2 },
     // '67movies': { name: '67Movies', type: 'direct', priority: 2 },
-
 };
 
 const PROVIDER_PRIORITY = [
+    'vidsrc',
+    'vaplayer',
     'cinejoy',
     'movix',
     'movy',
@@ -53,7 +55,6 @@ const PROVIDER_PRIORITY = [
     'onetouchtv',
     //========Needs Fixing========//
     // 'vixsrc',
-    // 'vaplayer',
     // 'showbox',
     // 'vidlink',
     // 'rezka',
@@ -67,8 +68,6 @@ const PROVIDER_PRIORITY = [
     // 'castle',
     // 'vegamovies',
     // '67movies',
-
-
 ];
 
 // =============================================
