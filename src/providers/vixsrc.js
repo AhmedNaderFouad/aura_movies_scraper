@@ -1,54 +1,47 @@
-/**
- * @file VixSrc provider module (cloudscraper-based HLS stream resolver).
- * @module providers/vixsrc
- * Exports: { getStreams, scrape }
- */
+// src/providers/vixsrc.js
+// VixSrc Provider - HLS stream resolver
+// Supports movies, TV episodes, audio tracks, subtitles and quality detection.
+// Part of AuraMovies scrapers collection.
 
-const cloudscraper = require('cloudscraper');
+'use strict';
+
+const axios = require('axios');
 
 // ============================================
 // Configuration
 // ============================================
 
 const BASE_URL = 'https://vixsrc.to';
-const IS_VERCEL =
-    process.env.VERCEL === '1' ||
-    process.env.NOW_REGION !== undefined ||
-    process.env.CODESPACES === 'true';
 
-const USER_AGENTS = [
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/119.0.0.0 Safari/537.36',
-    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-    'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36',
-    'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:109.0) Gecko/20100101 Firefox/119.0',
-];
-let uaIndex = 0;
-function getNextUserAgent() {
-    return USER_AGENTS[uaIndex++ % USER_AGENTS.length];
-}
+const REQUEST_TIMEOUT = 15000;
+const MAX_RETRIES = 2;
+const RETRY_BASE_DELAY = 1000;
+const MAX_RETRY_DELAY = 10000;
 
-// Fallback proxy services if cloudscraper fails
-const PROXY_SERVICES = [
-    (url) => `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`,
-    (url) => `https://corsproxy.io/?${encodeURIComponent(url)}`,
-];
+const USER_AGENT =
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
 
-const VIXSRC_HEADERS = {
-    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+const COMMON_HEADERS = {
+    'User-Agent': USER_AGENT,
     'Accept-Language': 'en-US,en;q=0.9',
-    'Accept-Encoding': 'gzip, deflate, br',
-    'Referer': 'https://vixsrc.to/',
-    'Origin': 'https://vixsrc.to',
-    'Sec-Ch-Ua': '"Not_A Brand";v="8", "Chromium";v="120", "Google Chrome";v="120"',
-    'Sec-Ch-Ua-Mobile': '?0',
-    'Sec-Ch-Ua-Platform': '"Windows"',
-    'Sec-Fetch-Dest': 'document',
-    'Sec-Fetch-Mode': 'navigate',
-    'Sec-Fetch-Site': 'same-origin',
-    'Sec-Fetch-User': '?1',
-    'Upgrade-Insecure-Requests': '1',
-    'Connection': 'keep-alive'
+};
+
+const API_HEADERS = {
+    ...COMMON_HEADERS,
+    'Accept': 'application/json, text/plain, */*',
+    'Referer': `${BASE_URL}/`,
+};
+
+const EMBED_HEADERS = {
+    ...COMMON_HEADERS,
+    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
+    'Referer': `${BASE_URL}/`,
+};
+
+const PLAYLIST_HEADERS = {
+    ...COMMON_HEADERS,
+    'Accept': '*/*',
+    'Referer': `${BASE_URL}/`,
 };
 
 // ============================================
@@ -56,355 +49,838 @@ const VIXSRC_HEADERS = {
 // ============================================
 
 const LANGUAGE_MAP = {
-    'en': 'English', 'eng': 'English', 'english': 'English',
-    'ar': 'Arabic', 'ara': 'Arabic', 'arabic': 'Arabic',
-    'es': 'Spanish', 'spa': 'Spanish', 'spanish': 'Spanish',
-    'español': 'Spanish', 'latino': 'Spanish (Latino)',
-    'it': 'Italian', 'ita': 'Italian', 'italian': 'Italian',
-    'italiano': 'Italian', 'fr': 'French', 'fra': 'French',
-    'french': 'French', 'francais': 'French', 'française': 'French',
-    'de': 'German', 'deu': 'German', 'german': 'German',
-    'deutsch': 'German', 'pt': 'Portuguese', 'por': 'Portuguese',
-    'portuguese': 'Portuguese', 'português': 'Portuguese',
-    'ru': 'Russian', 'rus': 'Russian', 'russian': 'Russian',
-    'русский': 'Russian', 'ja': 'Japanese', 'jpn': 'Japanese',
-    'japanese': 'Japanese', '日本語': 'Japanese',
-    'ko': 'Korean', 'kor': 'Korean', 'korean': 'Korean',
-    '한국어': 'Korean', 'zh': 'Chinese', 'zho': 'Chinese',
-    'chinese': 'Chinese', '中文': 'Chinese',
-    'hi': 'Hindi', 'hin': 'Hindi', 'hindi': 'Hindi',
-    'हिन्दी': 'Hindi', 'tr': 'Turkish', 'tur': 'Turkish',
-    'turkish': 'Turkish', 'türkçe': 'Turkish',
-    'nl': 'Dutch', 'nld': 'Dutch', 'dutch': 'Dutch',
-    'nederlands': 'Dutch', 'pl': 'Polish', 'pol': 'Polish',
-    'polish': 'Polish', 'polski': 'Polish',
-    'sv': 'Swedish', 'swe': 'Swedish', 'swedish': 'Swedish',
-    'svenska': 'Swedish', 'da': 'Danish', 'dan': 'Danish',
-    'danish': 'Danish', 'dansk': 'Danish',
-    'fi': 'Finnish', 'fin': 'Finnish', 'finnish': 'Finnish',
-    'suomi': 'Finnish', 'no': 'Norwegian', 'nor': 'Norwegian',
-    'norwegian': 'Norwegian', 'norsk': 'Norwegian',
-    'el': 'Greek', 'ell': 'Greek', 'greek': 'Greek',
-    'ελληνικά': 'Greek', 'he': 'Hebrew', 'heb': 'Hebrew',
-    'hebrew': 'Hebrew', 'עברית': 'Hebrew',
-    'th': 'Thai', 'tha': 'Thai', 'thai': 'Thai',
-    'ไทย': 'Thai', 'vi': 'Vietnamese', 'vie': 'Vietnamese',
-    'vietnamese': 'Vietnamese', 'Tiếng Việt': 'Vietnamese',
-    'id': 'Indonesian', 'ind': 'Indonesian', 'indonesian': 'Indonesian',
+    en: 'English',
+    eng: 'English',
+    english: 'English',
+
+    ar: 'Arabic',
+    ara: 'Arabic',
+    arabic: 'Arabic',
+
+    es: 'Spanish',
+    spa: 'Spanish',
+    spanish: 'Spanish',
+    español: 'Spanish',
+    latino: 'Spanish (Latino)',
+
+    it: 'Italian',
+    ita: 'Italian',
+    italian: 'Italian',
+    italiano: 'Italian',
+
+    fr: 'French',
+    fra: 'French',
+    french: 'French',
+    francais: 'French',
+    française: 'French',
+
+    de: 'German',
+    deu: 'German',
+    german: 'German',
+    deutsch: 'German',
+
+    pt: 'Portuguese',
+    por: 'Portuguese',
+    portuguese: 'Portuguese',
+    português: 'Portuguese',
+
+    ru: 'Russian',
+    rus: 'Russian',
+    russian: 'Russian',
+    русский: 'Russian',
+
+    ja: 'Japanese',
+    jpn: 'Japanese',
+    japanese: 'Japanese',
+    日本語: 'Japanese',
+
+    ko: 'Korean',
+    kor: 'Korean',
+    korean: 'Korean',
+    한국어: 'Korean',
+
+    zh: 'Chinese',
+    zho: 'Chinese',
+    chinese: 'Chinese',
+    中文: 'Chinese',
+
+    hi: 'Hindi',
+    hin: 'Hindi',
+    hindi: 'Hindi',
+    हिन्दी: 'Hindi',
+
+    tr: 'Turkish',
+    tur: 'Turkish',
+    turkish: 'Turkish',
+    türkçe: 'Turkish',
+
+    nl: 'Dutch',
+    nld: 'Dutch',
+    dutch: 'Dutch',
+    nederlands: 'Dutch',
+
+    pl: 'Polish',
+    pol: 'Polish',
+    polish: 'Polish',
+    polski: 'Polish',
+
+    sv: 'Swedish',
+    swe: 'Swedish',
+    swedish: 'Swedish',
+    svenska: 'Swedish',
+
+    da: 'Danish',
+    dan: 'Danish',
+    danish: 'Danish',
+    dansk: 'Danish',
+
+    fi: 'Finnish',
+    fin: 'Finnish',
+    finnish: 'Finnish',
+    suomi: 'Finnish',
+
+    no: 'Norwegian',
+    nor: 'Norwegian',
+    norwegian: 'Norwegian',
+    norsk: 'Norwegian',
+
+    el: 'Greek',
+    ell: 'Greek',
+    greek: 'Greek',
+    ελληνικά: 'Greek',
+
+    he: 'Hebrew',
+    heb: 'Hebrew',
+    hebrew: 'Hebrew',
+    עברית: 'Hebrew',
+
+    th: 'Thai',
+    tha: 'Thai',
+    thai: 'Thai',
+    ไทย: 'Thai',
+
+    vi: 'Vietnamese',
+    vie: 'Vietnamese',
+    vietnamese: 'Vietnamese',
+    'tiếng việt': 'Vietnamese',
+
+    id: 'Indonesian',
+    ind: 'Indonesian',
+    indonesian: 'Indonesian',
     'bahasa indonesia': 'Indonesian',
-    'ms': 'Malay', 'msa': 'Malay', 'malay': 'Malay',
+
+    ms: 'Malay',
+    msa: 'Malay',
+    malay: 'Malay',
     'bahasa melayu': 'Malay',
 };
 
 function getLanguageName(langCode) {
     if (!langCode) return 'Unknown';
-    const lower = langCode.toLowerCase().trim();
-    return LANGUAGE_MAP[lower] || langCode;
+
+    const normalized = String(langCode).toLowerCase().trim();
+
+    return LANGUAGE_MAP[normalized] || langCode;
 }
 
 // ============================================
-// Utility Functions
+// General Utilities
 // ============================================
 
-function detectAllLanguages(playlistContent) {
-    if (!playlistContent) return [];
-    const languages = [];
-    const audioTrackRegex = /#EXT-X-MEDIA:TYPE=AUDIO[^\n]*/gi;
-    let match;
-    while ((match = audioTrackRegex.exec(playlistContent)) !== null) {
-        const block = match[0];
-        const langCode = block.match(/LANGUAGE="([^"]+)"/)?.[1] || null;
-        const label = block.match(/NAME="([^"]+)"/)?.[1] || null;
-        const uri = block.match(/URI="([^"]+)"/)?.[1] || null;
-        const isDefault = block.includes('DEFAULT=YES') || block.includes('DEFAULT=1');
-        const isForced = block.includes('FORCED=YES') || block.includes('FORCED=1');
-        if (langCode) {
-            languages.push({
-                code: langCode,
-                label: label || getLanguageName(langCode),
-                name: getLanguageName(langCode),
-                uri,
-                isDefault,
-                isForced,
-                type: 'audio'
-            });
+function sleep(ms) {
+    return new Promise(resolve => setTimeout(resolve, ms));
+}
+
+function getHttpStatus(error) {
+    return error?.response?.status || null;
+}
+
+function isRetryableError(error) {
+    const status = getHttpStatus(error);
+
+    // Do not retry normal client errors.
+    if (status && status >= 400 && status < 500) {
+        return status === 429;
+    }
+
+    // Retry server-side errors.
+    if (status && status >= 500) {
+        return true;
+    }
+
+    // Retry temporary network errors only.
+    return [
+        'ECONNABORTED',
+        'ETIMEDOUT',
+        'ECONNRESET',
+        'EAI_AGAIN',
+        'ENOTFOUND',
+        'EPIPE',
+    ].includes(error?.code);
+}
+
+function getRetryDelay(error, attempt) {
+    const retryAfter = error?.response?.headers?.['retry-after'];
+
+    if (retryAfter) {
+        const seconds = Number(retryAfter);
+
+        if (Number.isFinite(seconds) && seconds > 0) {
+            return Math.min(
+                seconds * 1000,
+                MAX_RETRY_DELAY
+            );
+        }
+
+        const retryDate = Date.parse(retryAfter);
+
+        if (!Number.isNaN(retryDate)) {
+            return Math.min(
+                Math.max(retryDate - Date.now(), 0),
+                MAX_RETRY_DELAY
+            );
         }
     }
-    return languages;
+
+    return Math.min(
+        RETRY_BASE_DELAY * (attempt + 1),
+        MAX_RETRY_DELAY
+    );
 }
 
-function detectLanguageFromPlaylist(playlistContent) {
-    if (!playlistContent) return 'unknown';
-    const languages = detectAllLanguages(playlistContent);
-    if (languages.length === 0) return 'unknown';
-    const english = languages.find(l => l.code === 'en' || l.code === 'eng');
-    if (english) return 'en';
-    return languages[0].code;
+function logRequestError(stage, error) {
+    const status = getHttpStatus(error);
+    const code = error?.code;
+
+    if (status) {
+        console.error(`[Vixsrc] ${stage} failed: HTTP ${status}`);
+        return;
+    }
+
+    console.error(
+        `[Vixsrc] ${stage} failed: ${code || 'Network error'}`
+    );
+}
+
+function normalizeResponseText(data) {
+    if (typeof data === 'string') {
+        return data;
+    }
+
+    if (Buffer.isBuffer(data)) {
+        return data.toString('utf8');
+    }
+
+    return null;
 }
 
 // ============================================
-// Core HTTP Fetcher (cloudscraper)
+// URL Validation
 // ============================================
 
 /**
- * Perform an HTTP request using cloudscraper with retry logic.
- * @param {string} url - Target request URL.
- * @param {Object} [options] - Request options ({ method, headers, body, timeout, isJson, retries }).
- * @returns {Promise<string|Object|null>} Parsed JSON, response body text, or null on failure.
+ * Resolve the embed path returned by the VixSrc API.
+ * The embed endpoint must belong to VixSrc over HTTPS.
  */
-async function cloudscraperRequest(url, options = {}) {
-    const {
-        method = 'GET',
-        headers = {},
-        body = null,
-        timeout = 20000,
-        isJson = false,
-        retries = 2,
-    } = options;
+function resolveEmbedUrl(path) {
+    if (typeof path !== 'string' || !path.trim()) {
+        throw new Error('Invalid embed path');
+    }
 
-    const finalHeaders = {
-        ...VIXSRC_HEADERS,
-        ...headers,
-        'User-Agent': headers['User-Agent'] || getNextUserAgent(),
-    };
+    const url = new URL(path, BASE_URL);
+
+    const isVixsrcHost =
+        url.hostname === 'vixsrc.to' ||
+        url.hostname.endsWith('.vixsrc.to');
+
+    if (url.protocol !== 'https:' || !isVixsrcHost) {
+        throw new Error('Unexpected embed URL');
+    }
+
+    return url.toString();
+}
+
+/**
+ * Resolve the playlist URL.
+ * Playlist URLs may belong to a separate HTTPS CDN.
+ */
+function resolvePlaylistUrl(playlist, embedUrl) {
+    if (typeof playlist !== 'string' || !playlist.trim()) {
+        throw new Error('Invalid playlist URL');
+    }
+
+    const url = new URL(playlist, embedUrl || BASE_URL);
+
+    if (url.protocol !== 'https:') {
+        throw new Error('Unsupported playlist protocol');
+    }
+
+    return url;
+}
+
+// ============================================
+// HTTP Client
+// ============================================
+
+/**
+ * Centralized HTTP GET request.
+ *
+ * Retries:
+ * - HTTP 429
+ * - HTTP 5xx
+ * - Temporary network failures
+ *
+ * Does not retry:
+ * - HTTP 403
+ * - HTTP 404
+ * - Other non-retryable 4xx responses
+ */
+async function requestText(url, options = {}) {
+    const {
+        stage = 'Request',
+        headers = {},
+        timeout = REQUEST_TIMEOUT,
+        retries = MAX_RETRIES,
+    } = options;
 
     for (let attempt = 0; attempt <= retries; attempt++) {
         try {
-            console.log(`[Vixsrc] ${method} attempt ${attempt + 1}: ${url.substring(0, 80)}...`);
+            const response = await axios.get(url, {
+                headers: {
+                    ...COMMON_HEADERS,
+                    ...headers,
+                },
 
-            const response = await cloudscraper({
-                method,
-                url,
-                headers: finalHeaders,
-                body: body || undefined,
                 timeout,
-                gzip: true,
-                followRedirect: true,
-                retries: 0, // Retries are handled manually by this loop
+                responseType: 'text',
+                responseEncoding: 'utf8',
+
+                maxRedirects: 5,
+                maxContentLength: 10 * 1024 * 1024,
+
+                validateStatus: status =>
+                    status >= 200 && status < 300,
             });
 
-            if (!response) {
-                console.log(`[Vixsrc] Empty response on attempt ${attempt + 1}`);
-                continue;
+            const text = normalizeResponseText(response.data);
+
+            if (text === null || text.length === 0) {
+                throw new Error('Empty response body');
             }
 
-            // cloudscraper returns a raw string response
-            if (isJson) {
-                try {
-                    return JSON.parse(response);
-                } catch {
-                    // JSON payloads are occasionally wrapped inside HTML
-                    const jsonMatch = response.match(/\{[\s\S]*\}/);
-                    if (jsonMatch) {
-                        try { return JSON.parse(jsonMatch[0]); } catch { /* ignore */ }
-                    }
-                    console.log('[Vixsrc] Failed to parse JSON response');
-                    return null;
-                }
+            return text;
+
+        } catch (error) {
+            logRequestError(stage, error);
+
+            if (
+                attempt >= retries ||
+                !isRetryableError(error)
+            ) {
+                return null;
             }
 
-            console.log(`[Vixsrc] Success (${response.length} bytes)`);
-            return response;
-        } catch (err) {
-            console.log(`[Vixsrc] Attempt ${attempt + 1} failed: ${err.message}`);
-            if (attempt < retries) {
-                await new Promise(r => setTimeout(r, 1200 * (attempt + 1)));
-            }
-        }
-    }
+            const delay = getRetryDelay(error, attempt);
 
-    // Last-resort proxy fallback
-    console.log('[Vixsrc] cloudscraper failed, trying proxies as last resort...');
-    for (const proxyFn of PROXY_SERVICES) {
-        try {
-            const proxyUrl = proxyFn(url);
-            const response = await cloudscraper({
-                method: 'GET',
-                url: proxyUrl,
-                headers: { 'User-Agent': getNextUserAgent() },
-                timeout,
-                gzip: true,
-                followRedirect: true,
-            });
-            if (response) {
-                if (isJson) {
-                    try { return JSON.parse(response); } catch { /* fallthrough */ }
-                } else {
-                    return response;
-                }
-            }
-        } catch (e) {
-            console.log(`[Vixsrc] Proxy fallback failed: ${e.message}`);
+            console.log(
+                `[Vixsrc] Retrying ${stage} in ${delay}ms ` +
+                `(${attempt + 1}/${retries})`
+            );
+
+            await sleep(delay);
         }
     }
 
     return null;
 }
 
+async function requestJson(url, options = {}) {
+    const {
+        stage = 'API',
+        headers = API_HEADERS,
+        timeout = REQUEST_TIMEOUT,
+        retries = MAX_RETRIES,
+    } = options;
+
+    const responseText = await requestText(url, {
+        stage,
+        headers,
+        timeout,
+        retries,
+    });
+
+    if (!responseText) return null;
+
+    try {
+        return JSON.parse(responseText);
+    } catch {
+        console.error(
+            `[Vixsrc] ${stage} returned invalid JSON`
+        );
+
+        return null;
+    }
+}
+
 // ============================================
-// API Request Functions
+// API / Embed / Playlist Requests
 // ============================================
 
 async function fetchApi(url) {
-    console.log(`[Vixsrc] Fetching API: ${url}`);
-    const data = await cloudscraperRequest(url, {
-        isJson: true,
-        timeout: 20000,
-        retries: 2,
-        headers: {
-            'Accept': 'application/json, text/plain, */*',
-            'Referer': `${BASE_URL}/`,
-        },
+    return requestJson(url, {
+        stage: 'API',
+        headers: API_HEADERS,
     });
-    return data || null;
 }
 
 async function fetchEmbedPage(suburl) {
-    const fullUrl = BASE_URL + suburl;
-    console.log(`[Vixsrc] Fetching Embed: ${fullUrl}`);
-    const data = await cloudscraperRequest(fullUrl, {
-        isJson: false,
-        timeout: 20000,
-        retries: 2,
+    let embedUrl;
+
+    try {
+        embedUrl = resolveEmbedUrl(suburl);
+    } catch (error) {
+        console.error(
+            `[Vixsrc] Invalid embed URL: ${error.message}`
+        );
+
+        return null;
+    }
+
+    return requestText(embedUrl, {
+        stage: 'Embed',
+        headers: EMBED_HEADERS,
+    });
+}
+
+async function fetchPlaylist(masterUrl, referer) {
+    return requestText(masterUrl, {
+        stage: 'Playlist',
         headers: {
-            'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8',
-            'Referer': `${BASE_URL}/`,
-            'Sec-Fetch-Dest': 'iframe',
-            'Sec-Fetch-Mode': 'navigate',
-            'Sec-Fetch-Site': 'same-origin',
+            ...PLAYLIST_HEADERS,
+            Referer: referer || `${BASE_URL}/`,
         },
     });
-    if (typeof data === 'string') return data;
-    if (data && typeof data === 'object') return JSON.stringify(data);
-    return null;
 }
 
 // ============================================
-// Token Extraction & Playlist Processing
+// HLS Attribute Parsing
+// ============================================
+
+/**
+ * Parse HLS attributes while supporting commas inside quoted values.
+ *
+ * Example:
+ * TYPE=AUDIO,GROUP-ID="audio",NAME="English, Stereo",LANGUAGE="en"
+ */
+function parseHlsAttributes(line) {
+    const attributes = {};
+
+    if (typeof line !== 'string') {
+        return attributes;
+    }
+
+    const content = line.substring(line.indexOf(':') + 1);
+
+    const regex =
+        /([A-Z0-9-]+)=("(?:[^"\\]|\\.)*"|[^,]*)/gi;
+
+    let match;
+
+    while ((match = regex.exec(content)) !== null) {
+        let value = match[2].trim();
+
+        if (
+            value.startsWith('"') &&
+            value.endsWith('"')
+        ) {
+            value = value.slice(1, -1);
+        }
+
+        attributes[match[1].toUpperCase()] = value;
+    }
+
+    return attributes;
+}
+
+function isAttributeYes(attributes, name) {
+    const value = attributes[name.toUpperCase()];
+
+    return (
+        String(value).toUpperCase() === 'YES' ||
+        String(value) === '1'
+    );
+}
+
+// ============================================
+// Audio Tracks
+// ============================================
+
+function extractAudioTracks(playlistContent) {
+    if (!playlistContent) return [];
+
+    const tracks = [];
+    const lines = playlistContent.split(/\r?\n/);
+
+    for (const line of lines) {
+        if (!/^#EXT-X-MEDIA:/i.test(line)) continue;
+
+        const attributes = parseHlsAttributes(line);
+
+        if (attributes.TYPE?.toUpperCase() !== 'AUDIO') {
+            continue;
+        }
+
+        const language = attributes.LANGUAGE || 'unknown';
+        const label = attributes.NAME || 'Audio';
+
+        tracks.push({
+            language,
+            label,
+            name: getLanguageName(language),
+            uri: attributes.URI || null,
+            isDefault: isAttributeYes(attributes, 'DEFAULT'),
+            isForced: isAttributeYes(attributes, 'FORCED'),
+            channels: attributes.CHANNELS || null,
+            type: 'audio',
+        });
+    }
+
+    return tracks;
+}
+
+/**
+ * Preserve the existing behavior:
+ * keep one track per language and prefer the default track.
+ */
+function deduplicateAudioTracks(tracks) {
+    const uniqueTracks = new Map();
+
+    for (const track of tracks) {
+        const key = track.language.toLowerCase();
+
+        const existing = uniqueTracks.get(key);
+
+        if (!existing) {
+            uniqueTracks.set(key, track);
+            continue;
+        }
+
+        if (track.isDefault && !existing.isDefault) {
+            uniqueTracks.set(key, track);
+        }
+    }
+
+    return [...uniqueTracks.values()];
+}
+
+function sortAudioTracks(tracks) {
+    function getPriority(track) {
+        const language = track.language.toLowerCase();
+
+        if (
+            language === 'en' ||
+            language === 'eng' ||
+            language === 'english'
+        ) {
+            return 0;
+        }
+
+        if (track.isDefault) {
+            return 1;
+        }
+
+        return 2;
+    }
+
+    return [...tracks].sort(
+        (a, b) => getPriority(a) - getPriority(b)
+    );
+}
+
+function detectLanguageFromPlaylist(playlistContent) {
+    const tracks = extractAudioTracks(playlistContent);
+
+    if (tracks.length === 0) {
+        return 'unknown';
+    }
+
+    const english = tracks.find(track => {
+        const language = track.language.toLowerCase();
+
+        return (
+            language === 'en' ||
+            language === 'eng' ||
+            language === 'english'
+        );
+    });
+
+    return english ? 'en' : tracks[0].language;
+}
+
+// ============================================
+// Subtitle Extraction
+// ============================================
+
+function extractSubtitles(playlistContent) {
+    if (!playlistContent) return [];
+
+    const subtitles = [];
+    const lines = playlistContent.split(/\r?\n/);
+
+    for (const line of lines) {
+        if (!/^#EXT-X-MEDIA:/i.test(line)) continue;
+
+        const attributes = parseHlsAttributes(line);
+
+        if (attributes.TYPE?.toUpperCase() !== 'SUBTITLES') {
+            continue;
+        }
+
+        const url = attributes.URI;
+
+        if (!url) continue;
+
+        const language = attributes.LANGUAGE || 'unknown';
+        const label = attributes.NAME || 'unknown';
+
+        subtitles.push({
+            url,
+            label,
+            language,
+            name: getLanguageName(language),
+            isDefault: isAttributeYes(attributes, 'DEFAULT'),
+            isForced: isAttributeYes(attributes, 'FORCED'),
+            format: 'vtt',
+            type: 'subtitle',
+        });
+    }
+
+    return subtitles;
+}
+
+// ============================================
+// Resolution Detection
+// ============================================
+
+function extractBestResolution(playlistContent) {
+    if (!playlistContent) return 0;
+
+    const lines = playlistContent.split(/\r?\n/);
+
+    let bestResolution = 0;
+
+    for (const line of lines) {
+        if (!/^#EXT-X-STREAM-INF:/i.test(line)) {
+            continue;
+        }
+
+        const attributes = parseHlsAttributes(line);
+        const resolution = attributes.RESOLUTION;
+
+        if (!resolution) continue;
+
+        const match = resolution.match(/^\d+x(\d+)$/i);
+
+        if (!match) continue;
+
+        const height = Number.parseInt(match[1], 10);
+
+        if (
+            Number.isFinite(height) &&
+            height > bestResolution
+        ) {
+            bestResolution = height;
+        }
+    }
+
+    return bestResolution;
+}
+
+// ============================================
+// Token Extraction
+// ============================================
+
+// ============================================
+// Token Extraction
 // ============================================
 
 function extractTokenData(html) {
-    if (typeof html !== 'string') {
-        if (html && typeof html === 'object') html = JSON.stringify(html);
-        else html = String(html);
-    }
-    const token = html.match(/token["']\s*:\s*["']([^"']+)/)?.[1];
-    const expires = html.match(/expires["']\s*:\s*["']([^"']+)/)?.[1];
-    const playlist = html.match(/url\s*:\s*["']([^"']+)/)?.[1];
-    if (!token || !expires || !playlist) return null;
-    if (parseInt(expires, 10) * 1000 - 60000 < Date.now()) {
-        console.log('[Vixsrc] Token expired');
+    if (typeof html !== 'string' || !html.trim()) {
         return null;
     }
-    return { token, expires, playlist };
-}
 
-function buildMasterUrl(tokenData) {
-    const { token, expires, playlist } = tokenData;
-    const sep = playlist.includes('?') ? '&' : '?';
-    return `${playlist}${sep}token=${token}&expires=${expires}&h=1`;
-}
+    // Handle escaped slashes and common HTML entities.
+    const normalizedHtml = html
+        .replace(/\\\//g, '/')
+        .replace(/&amp;/gi, '&');
 
-function parsePlaylist(content, masterUrl, pageApiUrl) {
-    if (typeof content !== 'string' || !content) {
-        return { sources: [], subtitles: [], audioTracks: [] };
-    }
-    const sources = [];
-    const subtitles = [];
-    const allAudioTracks = [];
+    const token =
+        normalizedHtml.match(
+            /["']?token["']?\s*:\s*["']([^"']+)["']/i
+        )?.[1];
 
-    const lines = content.split('\n');
+    const expires =
+        normalizedHtml.match(
+            /["']?expires["']?\s*:\s*["']?(\d+)["']?/i
+        )?.[1];
 
-    for (const line of lines) {
-        if (!line.startsWith('#EXT-X-MEDIA:TYPE=AUDIO')) continue;
-        const language = line.match(/LANGUAGE="([^"]+)"/)?.[1] || 'unknown';
-        const label = line.match(/NAME="([^"]+)"/)?.[1] || 'Audio';
-        const uri = line.match(/URI="([^"]+)"/)?.[1] || null;
-        const isDefault = line.includes('DEFAULT=YES') || line.includes('DEFAULT=1');
-        const isForced = line.includes('FORCED=YES') || line.includes('FORCED=1');
-        const channels = line.match(/CHANNELS="([^"]+)"/)?.[1] || null;
-        allAudioTracks.push({
-            language, label,
-            name: getLanguageName(language),
-            uri, isDefault, isForced, channels,
-            type: 'audio'
-        });
-    }
+    const asn =
+        normalizedHtml.match(
+            /["']?asn["']?\s*:\s*["']([^"']*)["']/i
+        )?.[1] || '';
 
-    for (const line of lines) {
-        if (!line.startsWith('#EXT-X-MEDIA:TYPE=SUBTITLES')) continue;
-        const url = line.match(/URI="([^"]+)"/)?.[1];
-        if (!url) continue;
-        const label = line.match(/NAME="([^"]+)"/)?.[1] ?? 'unknown';
-        const language = line.match(/LANGUAGE="([^"]+)"/)?.[1] ?? 'unknown';
-        const isDefault = line.includes('DEFAULT=YES') || line.includes('DEFAULT=1');
-        const isForced = line.includes('FORCED=YES') || line.includes('FORCED=1');
-        subtitles.push({
-            url, label, language,
-            name: getLanguageName(language),
-            isDefault, isForced,
-            format: 'vtt',
-            type: 'subtitle'
-        });
-    }
+    // Extract active stream URL from window.streams if present
+    let playlist = null;
+    const streamsMatch = normalizedHtml.match(
+        /window\.streams\s*=\s*(\[[^\]]+\])/i
+    );
 
-    const uniqueAudioTracksMap = new Map();
-    for (const track of allAudioTracks) {
-        const langKey = track.language.toLowerCase();
-        if (!uniqueAudioTracksMap.has(langKey)) {
-            uniqueAudioTracksMap.set(langKey, track);
-        } else {
-            const existing = uniqueAudioTracksMap.get(langKey);
-            if (track.isDefault && !existing.isDefault) {
-                uniqueAudioTracksMap.set(langKey, track);
+    if (streamsMatch) {
+        try {
+            const streams = JSON.parse(streamsMatch[1]);
+            const activeStream =
+                streams.find(s => s && s.active) || streams[0];
+            if (activeStream?.url) {
+                playlist = activeStream.url;
             }
+        } catch {
+            // Ignore parse errors
         }
     }
-    const uniqueAudioTracks = Array.from(uniqueAudioTracksMap.values());
 
-    const variantRegex = /#EXT-X-STREAM-INF:[^\n]*RESOLUTION=\d+x(\d+)[^\n]*\n([^\n]+)/g;
-    let match;
-    let bestResolution = 0;
-    while ((match = variantRegex.exec(content)) !== null) {
-        const res = parseInt(match[1], 10);
-        if (res > bestResolution) bestResolution = res;
+    if (!playlist) {
+        playlist = normalizedHtml.match(
+            /["']?url["']?\s*:\s*["']([^"']+)["']/i
+        )?.[1];
     }
 
-    if (bestResolution === 0) return { sources: [], subtitles: [], audioTracks: [] };
+    if (!token || !expires || !playlist) {
+        return null;
+    }
 
-    const detectedLang = detectLanguageFromPlaylist(content);
-    const languages = detectAllLanguages(content);
+    const expiresAt = Number(expires);
 
-    console.log(`[Vixsrc] Detected languages: ${languages.map(l => `${l.name} (${l.code})`).join(', ')}`);
-    console.log(`[Vixsrc] Available audio tracks (unique): ${uniqueAudioTracks.length} (${allAudioTracks.length} total before dedup)`);
-    console.log(`[Vixsrc] Available subtitles: ${subtitles.length}`);
+    if (!Number.isFinite(expiresAt)) {
+        return null;
+    }
 
-    const sortedAudioTracks = [...uniqueAudioTracks].sort((a, b) => {
-        if (a.language === 'en' || a.language === 'eng') return -1;
-        if (b.language === 'en' || b.language === 'eng') return 1;
-        if (a.isDefault) return -1;
-        if (b.isDefault) return 1;
-        return 0;
-    });
+    // VixSrc expiration is expected to be Unix time in seconds.
+    if (expiresAt * 1000 - 60000 < Date.now()) {
+        console.log('[Vixsrc] Extracted token is expired');
 
-    sources.push({
+        return null;
+    }
+
+    return {
+        token,
+        expires,
+        asn,
+        playlist,
+    };
+}
+
+function buildMasterUrl(tokenData, embedUrl) {
+    const { token, expires, asn, playlist } = tokenData;
+
+    const url = resolvePlaylistUrl(playlist, embedUrl);
+
+    // set() avoids adding duplicate query parameters.
+    url.searchParams.set('token', token);
+    url.searchParams.set('expires', expires);
+    if (asn) {
+        url.searchParams.set('asn', asn);
+    }
+    url.searchParams.set('lang', 'en');
+
+    return url.toString();
+}
+
+// ============================================
+// Playlist Processing
+// ============================================
+
+function parsePlaylist(content, masterUrl, embedUrl) {
+    const emptyResult = {
+        sources: [],
+        subtitles: [],
+        audioTracks: [],
+    };
+
+    if (typeof content !== 'string' || !content.trim()) {
+        return emptyResult;
+    }
+
+    if (!content.trimStart().startsWith('#EXTM3U')) {
+        console.error(
+            '[Vixsrc] Response is not a valid HLS playlist'
+        );
+
+        return emptyResult;
+    }
+
+    const allAudioTracks = extractAudioTracks(content);
+
+    const audioTracks = sortAudioTracks(
+        deduplicateAudioTracks(allAudioTracks)
+    );
+
+    const subtitles = extractSubtitles(content);
+
+    const bestResolution = extractBestResolution(content);
+
+    if (bestResolution === 0) {
+        console.log(
+            '[Vixsrc] No resolution variants found in playlist'
+        );
+
+        return {
+            sources: [],
+            subtitles,
+            audioTracks,
+        };
+    }
+
+    const detectedLanguage =
+        detectLanguageFromPlaylist(content);
+
+    const source = {
         name: `Vixsrc - ${bestResolution}p`,
         title: `Vixsrc - ${bestResolution}p`,
         url: masterUrl,
         quality: `${bestResolution}p`,
         provider: 'vixsrc',
-        language: detectedLang,
-        audioTracks: sortedAudioTracks,
-        subtitles,
-        hasAudioTracks: sortedAudioTracks.length > 0,
-        hasSubtitles: subtitles.length > 0,
-        headers: {
-            'Referer': pageApiUrl,
-            'User-Agent': VIXSRC_HEADERS['User-Agent']
-        }
-    });
+        language: detectedLanguage,
 
-    return { sources, subtitles, audioTracks: sortedAudioTracks };
+        audioTracks,
+        subtitles,
+
+        hasAudioTracks: audioTracks.length > 0,
+        hasSubtitles: subtitles.length > 0,
+
+        headers: {
+            Referer: embedUrl || `${BASE_URL}/`,
+            'User-Agent': USER_AGENT,
+        },
+    };
+
+    console.log(
+        `[Vixsrc] Playlist parsed: ${bestResolution}p`
+    );
+
+    console.log(
+        `[Vixsrc] Audio tracks: ${audioTracks.length} ` +
+        `(${allAudioTracks.length} before deduplication)`
+    );
+
+    console.log(
+        `[Vixsrc] Subtitles: ${subtitles.length}`
+    );
+
+    return {
+        sources: [source],
+        subtitles,
+        audioTracks,
+    };
 }
 
 // ============================================
@@ -412,91 +888,230 @@ function parsePlaylist(content, masterUrl, pageApiUrl) {
 // ============================================
 
 /**
- * Fetch HLS streams from VixSrc for the given TMDB entry.
- * @param {string|number} tmdbId - TMDB identifier.
- * @param {string} [mediaType='movie'] - Media type ('movie' or 'tv').
- * @param {number} [seasonNum=1] - Season number for TV series.
- * @param {number} [episodeNum=1] - Episode number for TV series.
- * @returns {Promise<Array<Object>>} Array of stream objects.
+ * Fetch HLS streams from VixSrc.
+ *
+ * @param {string|number} tmdbId - TMDB ID.
+ * @param {'movie'|'tv'} mediaType - Media type.
+ * @param {number} seasonNum - TV season number.
+ * @param {number} episodeNum - TV episode number.
+ * @returns {Promise<Array<Object>>}
  */
-async function getStreams(tmdbId, mediaType = 'movie', seasonNum = 1, episodeNum = 1) {
-    console.log(`[Vixsrc] Fetching streams for TMDB ID: ${tmdbId}, Type: ${mediaType}`);
-    console.log(`[Vixsrc] Running on ${IS_VERCEL ? 'Vercel/Codespaces' : 'Localhost'} (cloudscraper mode)`);
-
-    let apiUrl;
-    if (mediaType === 'movie') {
-        apiUrl = `${BASE_URL}/api/movie/${tmdbId}`;
-    } else {
-        apiUrl = `${BASE_URL}/api/tv/${tmdbId}/${seasonNum}/${episodeNum}`;
-    }
-
-    console.log(`[Vixsrc] Step 1 - Calling API: ${apiUrl}`);
-    const apiData = await fetchApi(apiUrl);
-    if (!apiData || !apiData.src) {
-        console.log('[Vixsrc] No src returned from API');
-        return [];
-    }
-
-    console.log(`[Vixsrc] Step 2 - Fetching embed page: ${BASE_URL}${apiData.src}`);
-    const html = await fetchEmbedPage(apiData.src);
-    if (!html) {
-        console.log('[Vixsrc] Failed to fetch embed page');
-        return [];
-    }
-
-    const tokenData = extractTokenData(html);
-    if (!tokenData) {
-        console.log('[Vixsrc] Could not extract token/expires/playlist from embed HTML');
-        return [];
-    }
-
-    const masterUrl = buildMasterUrl(tokenData);
-    console.log(`[Vixsrc] Step 3 - Master URL: ${masterUrl.substring(0, 120)}...`);
-
-    let playlistContent = '';
+async function getStreams(
+    tmdbId,
+    mediaType = 'movie',
+    seasonNum = 1,
+    episodeNum = 1
+) {
     try {
-        const playlistData = await cloudscraperRequest(masterUrl, {
-            isJson: false,
-            timeout: 20000,
-            retries: 2,
-            headers: {
-                'Accept': '*/*',
-                'Referer': `${BASE_URL}/`,
-            },
-        });
-        if (playlistData && typeof playlistData === 'string') {
-            playlistContent = playlistData;
-        } else if (playlistData && typeof playlistData === 'object') {
-            playlistContent = JSON.stringify(playlistData);
+        // ----------------------------------------
+        // Validate input
+        // ----------------------------------------
+
+        const normalizedId = String(tmdbId ?? '').trim();
+
+        if (!/^\d+$/.test(normalizedId)) {
+            console.error('[Vixsrc] Invalid TMDB ID');
+
+            return [];
         }
-    } catch (e) {
-        console.log(`[Vixsrc] Could not fetch playlist content: ${e.message}`);
-    }
 
-    const { sources, subtitles, audioTracks } = parsePlaylist(playlistContent, masterUrl, apiUrl);
+        if (!['movie', 'tv'].includes(mediaType)) {
+            console.error('[Vixsrc] Unsupported media type');
 
-    if (sources.length === 0) {
-        console.log('[Vixsrc] No streams found in HLS playlist');
+            return [];
+        }
+
+        const season = Number(seasonNum);
+        const episode = Number(episodeNum);
+
+        if (
+            mediaType === 'tv' &&
+            (
+                !Number.isInteger(season) ||
+                !Number.isInteger(episode) ||
+                season < 1 ||
+                episode < 1
+            )
+        ) {
+            console.error('[Vixsrc] Invalid season or episode');
+
+            return [];
+        }
+
+        console.log(
+            `[Vixsrc] Fetching ${mediaType} streams for TMDB ID: ${normalizedId}`
+        );
+
+        // ----------------------------------------
+        // Step 1: Build API URL
+        // ----------------------------------------
+
+        const apiUrl = mediaType === 'movie'
+            ? `${BASE_URL}/api/movie/${normalizedId}`
+            : `${BASE_URL}/api/tv/${normalizedId}/${season}/${episode}`;
+
+        // ----------------------------------------
+        // Step 2: Fetch API
+        // ----------------------------------------
+
+        const apiData = await fetchApi(apiUrl);
+
+        if (
+            !apiData ||
+            typeof apiData !== 'object' ||
+            typeof apiData.src !== 'string' ||
+            !apiData.src.trim()
+        ) {
+            console.log(
+                '[Vixsrc] API did not return a valid embed source'
+            );
+
+            return [];
+        }
+
+        // ----------------------------------------
+        // Step 3: Resolve embed URL
+        // ----------------------------------------
+
+        let embedUrl;
+
+        try {
+            embedUrl = resolveEmbedUrl(apiData.src);
+        } catch (error) {
+            console.error(
+                `[Vixsrc] Invalid embed source: ${error.message}`
+            );
+
+            return [];
+        }
+
+        // ----------------------------------------
+        // Step 4: Fetch embed page
+        // ----------------------------------------
+
+        const html = await fetchEmbedPage(embedUrl);
+
+        if (!html) {
+            console.log('[Vixsrc] Failed to retrieve embed page');
+
+            return [];
+        }
+
+        // ----------------------------------------
+        // Step 5: Extract token
+        // ----------------------------------------
+
+        const tokenData = extractTokenData(html);
+
+        if (!tokenData) {
+            console.log(
+                '[Vixsrc] Could not extract valid token data'
+            );
+
+            return [];
+        }
+
+        // ----------------------------------------
+        // Step 6: Build master playlist URL
+        // ----------------------------------------
+
+        let masterUrl;
+
+        try {
+            masterUrl = buildMasterUrl(tokenData, embedUrl);
+        } catch (error) {
+            console.error(
+                `[Vixsrc] Invalid playlist URL: ${error.message}`
+            );
+
+            return [];
+        }
+
+        // ----------------------------------------
+        // Step 7: Fetch HLS playlist
+        // ----------------------------------------
+
+        const playlistContent = await fetchPlaylist(
+            masterUrl,
+            embedUrl
+        );
+
+        if (!playlistContent) {
+            console.log(
+                '[Vixsrc] Failed to retrieve master playlist'
+            );
+
+            return [];
+        }
+
+        // ----------------------------------------
+        // Step 8: Parse playlist
+        // ----------------------------------------
+
+        const {
+            sources,
+            subtitles,
+            audioTracks,
+        } = parsePlaylist(
+            playlistContent,
+            masterUrl,
+            embedUrl
+        );
+
+        if (sources.length === 0) {
+            console.log(
+                '[Vixsrc] No playable HLS source found'
+            );
+
+            return [];
+        }
+
+        // ----------------------------------------
+        // Step 9: Final metadata
+        // ----------------------------------------
+
+        const hasEnglishAudio = audioTracks.some(track => {
+            const language = track.language.toLowerCase();
+
+            return (
+                language === 'en' ||
+                language === 'eng' ||
+                language === 'english'
+            );
+        });
+
+        const hasDefaultAudio = audioTracks.some(
+            track => track.isDefault === true
+        );
+
+        const finalSources = sources.map(source => ({
+            ...source,
+
+            audioTracks,
+            subtitles,
+
+            hasAudioTracks: audioTracks.length > 0,
+            hasSubtitles: subtitles.length > 0,
+
+            hasEnglishAudio,
+            hasDefaultAudio,
+        }));
+
+        console.log(
+            `[Vixsrc] Successfully extracted ${finalSources.length} stream(s)`
+        );
+
+        return finalSources;
+
+    } catch (error) {
+        // Keep provider failures isolated from the rest of the app.
+        console.error(
+            '[Vixsrc] Unexpected provider error:',
+            error?.message || 'Unknown error'
+        );
+
         return [];
     }
-
-    const finalSources = sources.map(source => ({
-        ...source,
-        audioTracks,
-        subtitles,
-        hasAudioTracks: audioTracks.length > 0,
-        hasSubtitles: subtitles.length > 0,
-        hasEnglishAudio: audioTracks.some(t =>
-            t.language === 'en' || t.language === 'eng' || t.language === 'english'
-        ),
-        hasDefaultAudio: audioTracks.some(t => t.isDefault === true)
-    }));
-
-    console.log(`[Vixsrc] Successfully extracted ${finalSources.length} stream(s).`);
-    console.log(`[Vixsrc] Audio tracks (unique): ${audioTracks.length}, Subtitles: ${subtitles.length}`);
-    console.log(`[Vixsrc] Languages: ${audioTracks.map(t => t.name).join(', ')}`);
-
-    return finalSources;
 }
 
 // ============================================
@@ -505,5 +1120,5 @@ async function getStreams(tmdbId, mediaType = 'movie', seasonNum = 1, episodeNum
 
 module.exports = {
     getStreams,
-    scrape: getStreams
+    scrape: getStreams,
 };
