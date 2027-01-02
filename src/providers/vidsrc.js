@@ -143,6 +143,64 @@ function parseSubtitles(html, baseUrl) {
     return subtitles;
 }
 
+/**
+ * Resolve master m3u8 playlist into absolute variant index URLs to prevent ExoPlayer UnknownHostException on data: URIs.
+ * @param {string} masterUrl
+ * @param {string} referer
+ * @returns {Promise<Array<{url: string, quality: string}>>}
+ */
+async function resolveMasterVariants(masterUrl, referer) {
+    try {
+        const client = axios.create({
+            httpsAgent: new https.Agent({ rejectUnauthorized: false }),
+            timeout: 7000,
+        });
+
+        const res = await client.get(masterUrl, {
+            headers: {
+                'User-Agent': getRandomUserAgent(),
+                'Referer': referer,
+            },
+        });
+
+        if (!res.data || typeof res.data !== 'string' || !res.data.includes('#EXT-X-STREAM-INF')) {
+            return [{ url: masterUrl, quality: 'Auto' }];
+        }
+
+        const baseUrl = masterUrl.substring(0, masterUrl.lastIndexOf('/') + 1);
+        const queryParams = masterUrl.includes('?') ? masterUrl.substring(masterUrl.indexOf('?')) : '';
+
+        const lines = res.data.split('\n');
+        const variants = [];
+
+        for (let i = 0; i < lines.length; i++) {
+            const line = lines[i].trim();
+            if (line.startsWith('#EXT-X-STREAM-INF:')) {
+                const resMatch = line.match(/RESOLUTION=\d+x(\d+)/i);
+                const resHeight = resMatch ? `${resMatch[1]}p` : 'Auto';
+                const nextLine = (lines[i + 1] || '').trim();
+                if (nextLine && !nextLine.startsWith('#')) {
+                    const absUrl = nextLine.startsWith('http')
+                        ? nextLine
+                        : `${baseUrl}${nextLine}${queryParams}`;
+                    variants.push({
+                        url: absUrl,
+                        quality: resHeight,
+                    });
+                }
+            }
+        }
+
+        if (variants.length > 0) {
+            return variants;
+        }
+    } catch (e) {
+        console.log(`[VidSrc] Master playlist resolution note for ${masterUrl.substring(0, 50)}: ${e.message}`);
+    }
+
+    return [{ url: masterUrl, quality: 'Auto' }];
+}
+
 // ============================================
 // Core Scraper Strategy (KeepFast / Stellardraft)
 // ============================================
@@ -234,24 +292,34 @@ async function scrapeKeepfastEngine(tmdbId, mediaType, seasonNum, episodeNum) {
                 },
             });
 
-            const urls = edgeRes?.u || [];
-            urls.forEach((m3u8Url, idx) => {
-                const qualityLabel = hashItem.r ? `${hashItem.r.join('/')}p` : 'Auto';
-                streams.push({
-                    name: `VidSrc (Server ${idx + 1} - ${qualityLabel})`,
-                    title: `VidSrc - ${qualityLabel}`,
-                    url: m3u8Url,
-                    quality: qualityLabel,
-                    type: 'hls',
-                    provider: 'vidsrc',
-                    subtitles,
-                    hasSubtitles: subtitles.length > 0,
-                    headers: {
-                        'Referer': playerHost + '/',
-                        'User-Agent': getRandomUserAgent(),
-                    },
+            const rawMasterUrls = edgeRes?.u || [];
+
+            // Resolve master2.m3u8 into absolute sub-playlists to prevent ExoPlayer data: URI relative path resolution crashes
+            for (let idx = 0; idx < rawMasterUrls.length; idx++) {
+                const masterUrl = rawMasterUrls[idx];
+                const resolvedVariants = await resolveMasterVariants(masterUrl, playerHost + '/');
+
+                resolvedVariants.forEach((variant) => {
+                    const qualityLabel = variant.quality !== 'Auto'
+                        ? variant.quality
+                        : (hashItem.r ? `${hashItem.r.join('/')}p` : 'Auto');
+
+                    streams.push({
+                        name: `VidSrc (Server ${idx + 1} - ${qualityLabel})`,
+                        title: `VidSrc - ${qualityLabel}`,
+                        url: variant.url,
+                        quality: qualityLabel,
+                        type: 'hls',
+                        provider: 'vidsrc',
+                        subtitles,
+                        hasSubtitles: subtitles.length > 0,
+                        headers: {
+                            'Referer': playerHost + '/',
+                            'User-Agent': getRandomUserAgent(),
+                        },
+                    });
                 });
-            });
+            }
         }
     } catch (e) {
         console.error(`[VidSrc Error] KeepFast engine failure: ${e.message}`);
