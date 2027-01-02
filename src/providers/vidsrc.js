@@ -1,49 +1,122 @@
 /**
- * @file VidSrc provider module (Pure HTTP stream resolver for VidSrc / KeepFast family).
+ * @file VidSrc provider module (Cloudscraper & Proxy-assisted HLS stream resolver).
  * @module providers/vidsrc
  * Exports: { getStreams, scrape }
  */
 
 const axios = require('axios');
 const https = require('https');
+const cloudscraper = require('cloudscraper');
 
 // ============================================
 // Configuration & Constants
 // ============================================
 
-const VIDSRC_DOMAINS = [
-    'https://vidsrc.to',
-    'https://vidsrc.me',
-    'https://vidsrc.cc',
-    'https://vidsrc.pm',
-    'https://vidsrc.net',
+const USER_AGENTS = [
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+    'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+    'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:124.0) Gecko/20100101 Firefox/124.0',
 ];
 
-const DEFAULT_HEADERS = {
-    'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/124.0.0.0 Safari/537.36',
-    'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
-    'Accept-Language': 'en-US,en;q=0.9',
-};
+let uaIndex = 0;
+function getRandomUserAgent() {
+    return USER_AGENTS[uaIndex++ % USER_AGENTS.length];
+}
 
-const axiosClient = axios.create({
-    httpsAgent: new https.Agent({ rejectUnauthorized: false }),
-    timeout: 15000,
-    headers: DEFAULT_HEADERS,
-});
+// Fallback proxy services if Vercel datacenter IPs get blocked
+const PROXY_SERVICES = [
+    (url) => `https://api.allorigins.win/raw?url=${encodeURIComponent(url)}`,
+    (url) => `https://corsproxy.io/?${encodeURIComponent(url)}`,
+];
+
+// ============================================
+// Robust HTTP Fetcher (Cloudscraper + Axios + Proxy Fallback)
+// ============================================
+
+async function httpRequest(url, options = {}) {
+    const { headers = {}, isJson = false, timeout = 15000 } = options;
+
+    const reqHeaders = {
+        'User-Agent': headers['User-Agent'] || getRandomUserAgent(),
+        'Accept': 'text/html,application/xhtml+xml,application/xml;q=0.9,image/webp,*/*;q=0.8',
+        'Accept-Language': 'en-US,en;q=0.9',
+        ...headers,
+    };
+
+    // 1. Try cloudscraper first (handles Cloudflare challenges)
+    try {
+        const res = await cloudscraper({
+            method: 'GET',
+            url,
+            headers: reqHeaders,
+            timeout,
+            gzip: true,
+            followRedirect: true,
+        });
+
+        if (res) {
+            if (isJson) {
+                try {
+                    return typeof res === 'object' ? res : JSON.parse(res);
+                } catch {
+                    const jsonMatch = String(res).match(/\{[\s\S]*\}/);
+                    if (jsonMatch) {
+                        try { return JSON.parse(jsonMatch[0]); } catch { /* ignore */ }
+                    }
+                }
+            } else {
+                return String(res);
+            }
+        }
+    } catch (err) {
+        console.log(`[VidSrc] Cloudscraper attempt failed for ${url.substring(0, 60)}: ${err.message}`);
+    }
+
+    // 2. Try standard Axios with rejectUnauthorized: false
+    try {
+        const client = axios.create({
+            httpsAgent: new https.Agent({ rejectUnauthorized: false }),
+            timeout,
+        });
+        const res = await client.get(url, { headers: reqHeaders });
+        if (res.data) {
+            if (isJson) {
+                return typeof res.data === 'object' ? res.data : JSON.parse(String(res.data));
+            }
+            return String(res.data);
+        }
+    } catch (err) {
+        console.log(`[VidSrc] Axios attempt failed for ${url.substring(0, 60)}: ${err.message}`);
+    }
+
+    // 3. Try CORS proxies as last resort (bypasses Vercel datacenter IP bans)
+    for (const proxyFn of PROXY_SERVICES) {
+        try {
+            const proxyUrl = proxyFn(url);
+            console.log(`[VidSrc] Trying proxy fallback: ${proxyUrl.substring(0, 80)}...`);
+            const res = await axios.get(proxyUrl, { timeout });
+            if (res.data) {
+                if (isJson) {
+                    return typeof res.data === 'object' ? res.data : JSON.parse(String(res.data));
+                }
+                return String(res.data);
+            }
+        } catch (e) {
+            console.log(`[VidSrc] Proxy fallback failed: ${e.message}`);
+        }
+    }
+
+    return null;
+}
 
 // ============================================
 // Helper Utilities
 // ============================================
 
-/**
- * Extract subtitles from the Player HTML page.
- * @param {string} html
- * @param {string} baseUrl
- * @returns {Array<Object>}
- */
 function parseSubtitles(html, baseUrl) {
     const subtitles = [];
-    if (!html) return subtitles;
+    if (!html || typeof html !== 'string') return subtitles;
 
     const trackRegex = /<track[^>]+src=["']([^"']+)["'][^>]*>/gi;
     let match;
@@ -71,15 +144,11 @@ function parseSubtitles(html, baseUrl) {
 }
 
 // ============================================
-// Primary Scraper Strategy (KeepFast / Stellardraft Engine)
+// Core Scraper Strategy (KeepFast / Stellardraft)
 // ============================================
 
 async function scrapeKeepfastEngine(tmdbId, mediaType, seasonNum, episodeNum) {
     const isTv = mediaType === 'tv' || mediaType === 'series';
-    const embedPath = isTv
-        ? `/embed/tv/${tmdbId}/${seasonNum}/${episodeNum}`
-        : `/embed/movie/${tmdbId}`;
-
     const apiPath = isTv
         ? `type=tv&id=${tmdbId}&s=${seasonNum}&e=${episodeNum}`
         : `type=movie&id=${tmdbId}`;
@@ -87,39 +156,43 @@ async function scrapeKeepfastEngine(tmdbId, mediaType, seasonNum, episodeNum) {
     const streams = [];
 
     try {
-        // Step 1: Call KeepFast API to get the gateway player URL
+        // Step 1: Call KeepFast gateway API
         const dataApiUrl = `https://data.keepfast.st/embed/src?${apiPath}`;
-        console.log(`[VidSrc] Step 1: Requesting KeepFast gateway: ${dataApiUrl}`);
+        console.log(`[VidSrc] Step 1: Calling KeepFast API: ${dataApiUrl}`);
 
-        const apiRes = await axiosClient.get(dataApiUrl, {
+        const apiRes = await httpRequest(dataApiUrl, {
+            isJson: true,
             headers: {
-                ...DEFAULT_HEADERS,
                 'Referer': 'https://keepfast.st/',
                 'Origin': 'https://keepfast.st',
             },
         });
 
-        const playerUrl = apiRes.data?.src;
+        const playerUrl = apiRes?.src;
         if (!playerUrl) {
-            console.log('[VidSrc] KeepFast API returned no src');
+            console.log('[VidSrc] KeepFast API returned no player src');
             return streams;
         }
 
         const playerHost = new URL(playerUrl).origin;
-        console.log(`[VidSrc] Step 2: Fetching player frame: ${playerUrl}`);
+        console.log(`[VidSrc] Step 2: Fetching player frame HTML: ${playerUrl}`);
 
-        // Step 2: Fetch Player SRC page
-        const playerRes = await axiosClient.get(playerUrl, {
+        // Step 2: Fetch Player SRC HTML
+        const playerHtml = await httpRequest(playerUrl, {
+            isJson: false,
             headers: {
-                ...DEFAULT_HEADERS,
                 'Referer': 'https://keepfast.st/',
             },
         });
 
-        const playerHtml = playerRes.data;
+        if (!playerHtml) {
+            console.log('[VidSrc] Could not fetch player HTML');
+            return streams;
+        }
+
         const subtitles = parseSubtitles(playerHtml, playerHost);
 
-        // Step 3: Extract window.__LSV hash & key
+        // Step 3: Extract window.__LSV hash & key map
         const lsvMatch = playerHtml.match(/window\.__LSV\s*=\s*([\s\S]*?);<\/script>/);
         if (!lsvMatch) {
             console.log('[VidSrc] Could not locate window.__LSV in player page');
@@ -130,12 +203,16 @@ async function scrapeKeepfastEngine(tmdbId, mediaType, seasonNum, episodeNum) {
         try {
             lsvData = JSON.parse(lsvMatch[1]);
         } catch {
-            lsvData = eval(lsvMatch[1]);
+            try {
+                lsvData = eval(lsvMatch[1]);
+            } catch {
+                lsvData = null;
+            }
         }
 
         const hashesObj = lsvData?.[1];
-        if (!hashesObj) {
-            console.log('[VidSrc] Empty hashes object in __LSV');
+        if (!hashesObj || typeof hashesObj !== 'object') {
+            console.log('[VidSrc] Empty or invalid hashes object in __LSV');
             return streams;
         }
 
@@ -150,38 +227,34 @@ async function scrapeKeepfastEngine(tmdbId, mediaType, seasonNum, episodeNum) {
             const edgeUrl = `${playerHost}/lightserv/edge?h=${hash}&p=${pVal}`;
             console.log(`[VidSrc] Step 4: Resolving HLS edge manifest: ${edgeUrl}`);
 
-            try {
-                const edgeRes = await axiosClient.get(edgeUrl, {
+            const edgeRes = await httpRequest(edgeUrl, {
+                isJson: true,
+                headers: {
+                    'Referer': playerUrl,
+                },
+            });
+
+            const urls = edgeRes?.u || [];
+            urls.forEach((m3u8Url, idx) => {
+                const qualityLabel = hashItem.r ? `${hashItem.r.join('/')}p` : 'Auto';
+                streams.push({
+                    name: `VidSrc (Server ${idx + 1} - ${qualityLabel})`,
+                    title: `VidSrc - ${qualityLabel}`,
+                    url: m3u8Url,
+                    quality: qualityLabel,
+                    type: 'hls',
+                    provider: 'vidsrc',
+                    subtitles,
+                    hasSubtitles: subtitles.length > 0,
                     headers: {
-                        ...DEFAULT_HEADERS,
-                        'Referer': playerUrl,
+                        'Referer': playerHost + '/',
+                        'User-Agent': getRandomUserAgent(),
                     },
                 });
-
-                const urls = edgeRes.data?.u || [];
-                urls.forEach((m3u8Url, idx) => {
-                    const qualityLabel = hashItem.r ? `${hashItem.r.join('/')}p` : 'Auto';
-                    streams.push({
-                        name: `VidSrc (Server ${idx + 1} - ${qualityLabel})`,
-                        title: `VidSrc - ${qualityLabel}`,
-                        url: m3u8Url,
-                        quality: qualityLabel,
-                        type: 'hls',
-                        provider: 'vidsrc',
-                        subtitles,
-                        hasSubtitles: subtitles.length > 0,
-                        headers: {
-                            'Referer': playerHost + '/',
-                            'User-Agent': DEFAULT_HEADERS['User-Agent'],
-                        },
-                    });
-                });
-            } catch (err) {
-                console.log(`[VidSrc] Edge fetch error for hash ${hash}: ${err.message}`);
-            }
+            });
         }
     } catch (e) {
-        console.error(`[VidSrc] KeepFast engine error: ${e.message}`);
+        console.error(`[VidSrc Error] KeepFast engine failure: ${e.message}`);
     }
 
     return streams;
@@ -200,17 +273,17 @@ async function fetchMultiServers(tmdbId, mediaType, seasonNum, episodeNum) {
     const extraStreams = [];
     try {
         const multiUrl = `https://keepfast.st${multiPath}`;
-        console.log(`[VidSrc] Fetching multi-server options: ${multiUrl}`);
+        console.log(`[VidSrc] Fetching multi-server mirrors: ${multiUrl}`);
 
-        const res = await axiosClient.get(multiUrl, {
+        const res = await httpRequest(multiUrl, {
+            isJson: true,
             headers: {
-                ...DEFAULT_HEADERS,
                 'Referer': 'https://keepfast.st/',
             },
         });
 
-        const servers = res.data?.servers || [];
-        const langs = res.data?.langs || [];
+        const servers = res?.servers || [];
+        const langs = res?.langs || [];
         const all = [...servers, ...langs];
 
         all.slice(0, 8).forEach((srv) => {
@@ -224,7 +297,7 @@ async function fetchMultiServers(tmdbId, mediaType, seasonNum, episodeNum) {
                     provider: 'vidsrc',
                     headers: {
                         'Referer': 'https://keepfast.st/',
-                        'User-Agent': DEFAULT_HEADERS['User-Agent'],
+                        'User-Agent': getRandomUserAgent(),
                     },
                 });
             }
@@ -249,16 +322,15 @@ async function fetchMultiServers(tmdbId, mediaType, seasonNum, episodeNum) {
  * @returns {Promise<Array<Object>>} Resolved stream sources array.
  */
 async function getStreams(tmdbId, mediaType = 'movie', seasonNum = 1, episodeNum = 1) {
-    console.log(`[VidSrc] Fetching streams for TMDB: ${tmdbId}, Type: ${mediaType}, S: ${seasonNum}, E: ${episodeNum}`);
+    console.log(`[VidSrc] Resolving streams for TMDB: ${tmdbId}, Type: ${mediaType}, S: ${seasonNum}, E: ${episodeNum}`);
 
-    // Primary: Get direct HLS streams from KeepFast engine
+    // Primary: Resolve direct HLS m3u8 streams using Cloudscraper / Axios / Proxy fallback
     let streams = await scrapeKeepfastEngine(tmdbId, mediaType, seasonNum, episodeNum);
 
-    // Fallback: If primary engine returned 0 or few streams, fetch multi-server mirrors
-    if (streams.length < 2) {
-        console.log('[VidSrc] Fetching multi-server mirrors to supplement streams...');
-        const mirrors = await fetchMultiServers(tmdbId, mediaType, seasonNum, episodeNum);
-        streams = [...streams, ...mirrors];
+    // Fallback: If 0 direct HLS streams were resolved, fetch multi-server mirrors
+    if (streams.length === 0) {
+        console.log('[VidSrc] 0 direct HLS streams resolved, falling back to multi-server mirrors...');
+        streams = await fetchMultiServers(tmdbId, mediaType, seasonNum, episodeNum);
     }
 
     // Deduplicate streams by URL
